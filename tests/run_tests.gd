@@ -477,7 +477,9 @@ func _test_audio() -> void:
 	button.free()
 
 	var mode := _spawn_uno("speed_blitz")
-	# Make this independent of whether the randomized opening hand can play.
+	# Make this independent of whether the randomized opening hand/starter can play.
+	mode._discard.append({"uid": 9897, "color": "Blue", "value": "9"})
+	mode._active_color = "Blue"
 	mode._hands[1] = [
 		{"uid": 9899, "color": "Wild", "value": "WILD"},
 		{"uid": 9898, "color": "Red", "value": "5"},
