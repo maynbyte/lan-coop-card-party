@@ -46,11 +46,13 @@ var _guest_hdr_lbl: Label
 var _guest_players_grid: GridContainer
 var _guest_wait_lbl: Label
 var _guest_ready_btn: Button
+var _human_ready: Dictionary = {}
 
 
 func _ready() -> void:
 	ThemeManager.apply_to_root(self)
 	_build_ui()
+	_human_ready = _ready_snapshot(NetworkManager.players)
 	NetworkManager.players_updated.connect(_on_lobby_changed)
 	NetworkManager.game_settings_changed.connect(_on_settings_changed)
 	PlayerSettings.settings_changed.connect(_on_player_settings_changed)
@@ -147,6 +149,7 @@ func _build_ui() -> void:
 	var sp_r := Control.new()
 	sp_r.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top_row.add_child(sp_r)
+	top_row.add_child(SoundButton.new())
 
 	# Top-right: Host sees + ADD BOT, Guest sees read-only Mode Tag
 	_add_bot_btn = Button.new()
@@ -358,8 +361,9 @@ func _build_ui() -> void:
 
 	_guest_ready_btn = Button.new()
 	_guest_ready_btn.text = "I'M READY!"
-	_guest_ready_btn.custom_minimum_size = Vector2(210, 50)
-	_guest_ready_btn.add_theme_font_size_override("font_size", 19)
+	_guest_ready_btn.custom_minimum_size = Vector2(210, 52)
+	_guest_ready_btn.add_theme_font_size_override("font_size", 20)
+	AudioManager.set_button_cue(_guest_ready_btn, "")
 	_guest_ready_btn.pressed.connect(func(): NetworkManager.toggle_ready())
 	g_bottom.add_child(_guest_ready_btn)
 
@@ -383,7 +387,36 @@ func _update_host_tab_visuals() -> void:
 		_tab_rules_btn.add_theme_stylebox_override("normal", ThemeManager.make_button_box(ThemeManager.BTN_BLUE, ThemeManager.BTN_YELLOW, 14, 4, 4))
 
 
-func _on_lobby_changed(_p: Dictionary) -> void:
+# The host mutates the roster in place. Keep only the previous flags so
+# repeated settings broadcasts and the first full roster stay silent.
+static func _ready_snapshot(players: Dictionary) -> Dictionary:
+	var snapshot := {}
+	for pid in players:
+		if not players[pid].get("is_bot", false):
+			snapshot[pid] = bool(players[pid].get("ready", false))
+	return snapshot
+
+
+static func _lobby_cue(before: Dictionary, current: Dictionary) -> String:
+	if before.is_empty() or current.is_empty():
+		return ""
+	for pid in current:
+		if not before.has(pid):
+			return "join"
+	for pid in before:
+		if not current.has(pid):
+			return "leave"
+		if before[pid] != current[pid]:
+			return "confirm" if current[pid] else "swatch"
+	return ""
+
+
+func _on_lobby_changed(players: Dictionary) -> void:
+	var snapshot := _ready_snapshot(players)
+	var cue := _lobby_cue(_human_ready, snapshot)
+	_human_ready = snapshot
+	if not cue.is_empty() and not NetworkManager.in_game and not is_queued_for_deletion():
+		AudioManager.play(cue)
 	_refresh_all()
 
 

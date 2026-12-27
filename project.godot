@@ -19,6 +19,7 @@ config/icon="res://icon.svg"
 [autoload]
 
 ThemeManager="*res://scripts/autoload/ThemeManager.gd"
+AudioManager="*res://scripts/autoload/AudioManager.gd"
 LanDiscovery="*res://scripts/autoload/LanDiscovery.gd"
 NetworkManager="*res://scripts/autoload/NetworkManager.gd"
 PlayerSettings="*res://scripts/autoload/PlayerSettings.gd"

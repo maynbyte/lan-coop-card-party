@@ -15,9 +15,19 @@ A vibrant, cartoony **4-player landscape Android LAN UNO! Card Game** built with
   6. **Team Co-Op (2v2)** — Team A vs Team B; win together when either teammate empties their hand first.
 - **Per-Rule Host Customization:** Hosts can toggle any individual house rule (Starting Hand `5/7/10`, Stacking `Off/Same/Escalating`, Draw `1/Until Playable`, `7-0 Swap`, `Jump-In`, `UNO! Callout`, `No Mercy Deck`, `Mercy Limit`, `Turn Timer`, `Team Co-Op`) with live sync to all connected phones.
 
+## Offline audio
+
+Tap **SOUND** on the home screen, in the lobby or at the table to set sound effects and music independently. Move either slider to zero to mute it. Each device saves its settings in `user://audio.cfg`. Opening the controls keeps the match and turn clock running.
+
+Profile controls give different sounds for avatar picks, ring colors, randomizing and saving. In the lobby, you hear human players join, leave or change their ready status. The first roster and subsequent refreshes with no changes stay quiet.
+
+When you have no playable card, the draw arrow gets a single prompt in place of the usual turn chime. Only the player who needs to draw hears it. The bounce animation stays silent.
+
+The host includes a sequence number and a list of public cues in each reliable state update. Each phone plays a new action once, adds its own turn chime and last-three-seconds countdown, and selects the round result for its player or team. The call button triggers a short vocal cheer. All sounds and the looping instrumental are bundled under `assets/audio/` and were generated with Sound and edited for this project.
+
 ## Download Android APK
 
-- **GitHub Releases:** Download `lan-coop-card-party.apk` directly from [Releases](https://github.com/maynbyte/lan-coop-card-party/releases).
+- **GitHub Releases:** Download `uno-party.apk` directly from [Releases](https://github.com/maynbyte/lan-coop-card-party/releases).
 - **GitHub Actions:** Every push to `main` automatically runs the Godot 4.8 headless test suite and builds a signed debug APK.
 
 ## Running & Testing Locally

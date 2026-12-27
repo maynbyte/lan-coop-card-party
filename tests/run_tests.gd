@@ -12,6 +12,7 @@ func _ready() -> void:
 
 func _run_all() -> void:
 	print("=== UNO! Party Headless Test Suite ===")
+	_test_audio()
 	_test_scenes_instantiate()
 	_test_uno_classic()
 	_test_uno_chaos_stack_and_jump_in()
@@ -20,6 +21,10 @@ func _run_all() -> void:
 	_test_uno_team_coop()
 	_test_full_ui_and_quick_solo()
 	_test_enet_loopback()
+	await get_tree().create_timer(0.15).timeout
+	# Let the audio thread release active streams before headless shutdown.
+	AudioManager.set_levels(0, 0)
+	await get_tree().create_timer(1.0).timeout
 	print("=== Results: %d passed, %d failed ===" % [_passed, _failed])
 	get_tree().quit(0 if _failed == 0 else 1)
 
@@ -190,6 +195,14 @@ func _test_uno_team_coop() -> void:
 	mode._hands[1] = [{"uid": 5001, "color": "Blue", "value": "9"}]
 	mode.handle_action(1, {"type": "play_card", "card_index": 0})
 	_assert(mode._game_over == true and mode._winner_title == "TEAM A WINS!", "Emptying hand in Team Co-Op awards victory to TEAM A")
+	var ally := mode.get_state_for_peer(3)
+	var opponent := mode.get_state_for_peer(2)
+	_assert("win" in UnoMode.sound_changes({}, ally), "Teammate hears victory")
+	_assert("lose" in UnoMode.sound_changes({}, opponent), "Opponent hears defeat")
+	_assert(UnoMode.sound_changes(ally, ally).is_empty(), "Result does not repeat")
+	mode.handle_action(1, {"type": "restart"})
+	var next := mode.get_state_for_peer(3)
+	_assert(UnoMode.sound_changes(ally, next) == ["shuffle"], "Restart deals exactly once")
 	mode.free()
 
 
@@ -203,6 +216,16 @@ func _test_full_ui_and_quick_solo() -> void:
 	var home: Control = load("res://scenes/HomeScreen.tscn").instantiate()
 	add_child(home)
 	_assert(home.is_node_ready(), "HomeScreen mounted and built cartoony landscape UI cleanly")
+	var old_level := AudioManager.effects
+	AudioManager.set_levels(0, AudioManager.music)
+	AudioManager.set_levels(60, AudioManager.music)
+	home._open_profile_modal()
+	var pick: Button = home._avatar_pick_widgets[2].get_parent().get_child(1)
+	pick.pressed.emit()
+	_assert(home._selected_avatar_id == 2 and AudioManager._players["avatar"].playing, "Avatar tap gives a distinct cue")
+	home._color_buttons[1]["btn"].pressed.emit()
+	_assert(AudioManager._players["swatch"].playing and not AudioManager._players["pop"].playing, "Custom profile cues replace generic clicks")
+	AudioManager.set_levels(old_level, AudioManager.music)
 	home.free()
 
 	NetworkManager.set_local_profile("Alice", "#FF6B9D", 3)
@@ -257,7 +280,19 @@ func _test_full_ui_and_quick_solo() -> void:
 		{"uid": 9501, "color": "Red", "value": "2"},
 		{"uid": 9502, "color": "Green", "value": "9"},
 	]
-	active.apply_state(active.get_state_for_peer(1))
+	var blocked := active.get_state_for_peer(1)
+	var other := active.get_state_for_peer(2)
+	var prior := {"sound_id": blocked["sound_id"]}
+	_assert(UnoMode.sound_changes(prior, blocked) == ["hint"], "No match gives one draw prompt instead of two chimes")
+	_assert(UnoMode.sound_changes(prior, other).is_empty(), "Other phones do not hear the draw prompt")
+	var repeated := blocked.duplicate(true)
+	repeated["turn_time_left"] = 6.5
+	_assert(UnoMode.sound_changes(blocked, repeated).is_empty(), "Bouncing arrow and clock updates stay quiet")
+	repeated["pending_draw"] = 4
+	_assert(UnoMode.sound_changes(prior, repeated) == ["hint"], "Unstackable draw prompts the active player")
+	repeated["drew_this_turn"] = true
+	_assert(UnoMode.sound_changes(blocked, repeated).is_empty(), "No prompt after drawing")
+	active.apply_state(blocked)
 	_assert(active._draw_arrow.visible and active._draw_hint_panel.visible, "Draw pointing arrow & hint appear when player has no matching cards")
 	_assert(active._discard_prev_1.visible, "Center discard stack displays recent thrown cards")
 
@@ -290,6 +325,20 @@ func _test_full_ui_and_quick_solo() -> void:
 	add_child(guest_lobby)
 	_assert(not guest_lobby._host_body.visible and guest_lobby._guest_body.visible, "Non-host guest sees ONLY Players in Room view")
 	_assert(guest_lobby._guest_players_grid.get_child_count() == 2, "Guest room grid displays all 2 players in room")
+	var roster := NetworkManager.players
+	var snapshot: Dictionary = guest_lobby._ready_snapshot(roster)
+	_assert(guest_lobby._lobby_cue({}, snapshot) == "", "Initial guest roster is silent")
+	roster[2]["ready"] = true
+	var ready: Dictionary = guest_lobby._ready_snapshot(roster)
+	_assert(guest_lobby._lobby_cue(snapshot, ready) == "confirm", "In-place ready change is audible")
+	_assert(guest_lobby._lobby_cue(ready, snapshot) == "swatch", "Unready cue differs from ready")
+	_assert(guest_lobby._lobby_cue(ready, ready) == "", "Repeated lobby broadcasts are silent")
+	roster[-1] = {"is_bot": true, "ready": true}
+	_assert(guest_lobby._ready_snapshot(roster) == ready, "Bot setup does not trigger guest sounds")
+	roster[3] = {"is_bot": false, "ready": false}
+	var joined: Dictionary = guest_lobby._ready_snapshot(roster)
+	_assert(guest_lobby._lobby_cue(ready, joined) == "join", "New player gives join cue")
+	_assert(guest_lobby._lobby_cue(joined, ready) == "leave", "Departing player gives leave cue")
 	guest_lobby.free()
 	NetworkManager.players.clear()
 
@@ -315,3 +364,58 @@ func _test_enet_loopback() -> void:
 	_assert(connected, "ENet client successfully connected to ENet server over loopback")
 	client.close()
 	server.close()
+
+
+func _test_audio() -> void:
+	print("-- Testing offline audio --")
+	var old_sfx := AudioManager.effects
+	var old_music := AudioManager.music
+	for cue in AudioManager.SOUNDS:
+		var stream := AudioManager._players[cue].stream
+		_assert(stream != null and stream.get_length() > 0, "Loaded effect %s" % cue)
+	_assert(AudioManager._theme.stream.loop, "Music loops")
+	var path := "user://test-audio-%s.cfg" % Time.get_ticks_usec()
+	AudioManager.set_levels(0, 42)
+	AudioManager.play("draw")
+	_assert(not AudioManager._players["draw"].playing and AudioManager._theme.playing, "Effects mute independently")
+	_assert(AudioManager.save_settings(path) == OK, "Saved audio preferences")
+	AudioManager.set_levels(60, 0)
+	AudioManager.play("draw")
+	_assert(AudioManager._players["draw"].playing and not AudioManager._theme.playing, "Music mutes independently")
+	AudioManager.load_settings(path)
+	_assert(AudioManager.effects == 0 and AudioManager.music == 42, "Restored saved levels")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	AudioManager.set_levels(old_sfx, old_music)
+
+	var button := SoundButton.new()
+	add_child(button)
+	button.pressed.emit()
+	_assert(button._layer.visible and button._layer.find_children("*", "HSlider", true, false).size() == 2, "Sound controls open")
+	button._close()
+	_assert(not button._layer.visible, "Sound controls close")
+	button.free()
+
+	var mode := _spawn_uno("speed_blitz")
+	# Make this independent of whether the randomized opening hand can play.
+	mode._hands[1][0] = {"uid": 9899, "color": "Wild", "value": "WILD"}
+	var initial := mode.get_state_for_peer(1)
+	_assert(UnoMode.sound_changes({}, initial) == ["shuffle", "turn"], "Initial turn prompt for active player")
+	_assert(UnoMode.sound_changes({}, mode.get_state_for_peer(2)) == ["shuffle"], "No turn prompt for others")
+	mode.handle_action(2, {"type": "draw_card"})
+	mode.host_tick(0.5)
+	var timer := mode.get_state_for_peer(1)
+	_assert(UnoMode.sound_changes(initial, timer).is_empty(), "Invalid draw and timer sync are silent")
+	mode.host_tick(6.5)
+	var tick := mode.get_state_for_peer(1)
+	_assert(UnoMode.sound_changes(timer, tick) == ["tick"], "Last three seconds tick")
+	mode.host_tick(0.5)
+	_assert(UnoMode.sound_changes(tick, mode.get_state_for_peer(1)).is_empty(), "No half-second double tick")
+	mode.host_tick(2.5)
+	_assert(UnoMode.sound_changes(tick, mode.get_state_for_peer(1)) == ["draw"], "Timeout draw sounds once")
+	mode._hands[2][0] = {"uid": 9900, "color": "Wild", "value": "WILD"}
+	var before := mode.get_state_for_peer(1)
+	mode.handle_action(2, {"type": "play_card", "card_index": 0, "chosen_color": "Red"})
+	var after := mode.get_state_for_peer(1)
+	_assert(UnoMode.sound_changes(before, after) == ["play", "wild"], "Remote Wild confirmed")
+	_assert(UnoMode.sound_changes(after, after).is_empty(), "Duplicate game state is silent")
+	mode.free()

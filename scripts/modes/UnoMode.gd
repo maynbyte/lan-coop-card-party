@@ -45,6 +45,10 @@ var _winner_subtitle: String = ""
 var _next_uid: int = 1
 var _event_seq: int = 0
 var _last_event: Dictionary = {}
+var _winner_pid: int = 0
+# Keep this counter across restarts. Timer snapshots repeat the latest action.
+var _sound_id := 0
+var _sounds: Array = []
 
 # Client Interactive Modal & Animation State
 var _pending_wild_card_index: int = -1
@@ -360,6 +364,7 @@ func _build_ui() -> void:
 	_draw_pill_btn.custom_minimum_size = Vector2(82, 30)
 	_draw_pill_btn.add_theme_font_size_override("font_size", 12)
 	ThemeManager.style_accent_button(_draw_pill_btn, ThemeManager.BTN_GREEN, Color.WHITE)
+	AudioManager.set_button_cue(_draw_pill_btn, "")
 	_draw_pill_btn.pressed.connect(func(): send_action({"type": "draw_card"}))
 	draw_col.add_child(_draw_pill_btn)
 
@@ -543,6 +548,8 @@ func _build_ui() -> void:
 # --- Host Authoritative Game Logic ---
 
 func host_start_game() -> void:
+	_winner_pid = 0
+	_mark_sound("shuffle")
 	_rules = NetworkManager.game_settings.duplicate(true)
 	if _rules.is_empty():
 		_rules = UnoSettings.get_default()
@@ -722,6 +729,7 @@ func host_tick(delta: float) -> void:
 		return
 	_turn_time_left = maxf(0.0, _turn_time_left - delta)
 	if _turn_time_left <= 0.0:
+		_mark_sound("draw")
 		var cur := _current_pid()
 		if _pending_draw > 0:
 			_apply_take_pending_draw(cur, "Time up!")
@@ -826,6 +834,8 @@ func handle_action(sender_id: int, action: Dictionary) -> void:
 		"call_uno":
 			var is_turn := (sender_id == _current_pid())
 			if _hands[sender_id].size() <= 2:
+				if not bool(_uno_safe.get(sender_id, false)):
+					_mark_sound("call")
 				_uno_safe[sender_id] = true
 				_log_line = "🔥 %s shouted UNO!!" % pname
 				_record_event("call_uno", sender_id, {"safe": true})
@@ -833,6 +843,7 @@ func handle_action(sender_id: int, action: Dictionary) -> void:
 				sync_all_peers()
 			elif is_turn:
 				# Clickable anytime on your turn for instant hype & UNO callout feedback!
+				_mark_sound("call")
 				_log_line = "🔥 %s shouts UNO!" % pname
 				_record_event("call_uno", sender_id, {"safe": false})
 				NetworkManager.broadcast_toast("🔥 %s shouts UNO!" % pname, "#FFD43B")
@@ -845,6 +856,7 @@ func handle_action(sender_id: int, action: Dictionary) -> void:
 			if target_pid == sender_id or not _hands.has(target_pid):
 				return
 			if _hands[target_pid].size() == 1 and not bool(_uno_safe.get(target_pid, false)):
+				_mark_sound("impact")
 				_hands[target_pid].append_array(_draw_from_deck(2))
 				_uno_safe[target_pid] = false
 				var tname := get_player_name(target_pid)
@@ -871,6 +883,7 @@ func handle_action(sender_id: int, action: Dictionary) -> void:
 					_turn_idx = jumper_pos
 				NetworkManager.broadcast_toast("⚡ %s JUMPED IN!" % pname, "#FFD43B")
 
+			_mark_sound("play")
 			hand.remove_at(idx)
 			_discard.append(card)
 			var val := str(card["value"])
@@ -906,6 +919,8 @@ func handle_action(sender_id: int, action: Dictionary) -> void:
 				"jump_in": was_jump,
 				"seven_zero": bool(_rules.get("seven_zero", false)) and (val == "7" or val == "0"),
 			})
+			if is_bot(sender_id) and _hands[sender_id].size() == 1 and _uno_safe.get(sender_id, false):
+				_sounds.append("call")
 
 			# Update UNO! vulnerability
 			if _hands[sender_id].size() > 1:
@@ -926,6 +941,7 @@ func handle_action(sender_id: int, action: Dictionary) -> void:
 				return
 			if _pending_draw > 0:
 				var taken := _pending_draw
+				_mark_sound("draw")
 				_apply_take_pending_draw(sender_id, "")
 				_record_event("draw_card", sender_id, {"count": taken, "penalty": true})
 				sync_all_peers()
@@ -933,6 +949,7 @@ func handle_action(sender_id: int, action: Dictionary) -> void:
 			if _drew_this_turn:
 				return
 
+			_mark_sound("draw")
 			var draw_mode := str(_rules.get("draw_mode", "draw_one"))
 			var drawn_total := 0
 			if draw_mode == "draw_until":
@@ -989,12 +1006,14 @@ func _apply_card_effect_and_advance(sender_id: int, card: Dictionary, action: Di
 	# 7-0 Swap Rule!
 	if bool(_rules.get("seven_zero", false)):
 		if val == "0" and active_count >= 2:
+			_sounds.append("reverse")
 			_rotate_all_hands()
 			_log_line = "🌀 0-ROTATE! Everyone passed their entire hand!"
 			NetworkManager.broadcast_toast("0-ROTATE! All hands shifted!", "#43A047")
 		elif val == "7" and active_count >= 2:
 			var target_pid := int(action.get("swap_target_pid", 0))
 			if target_pid != sender_id and _hands.has(target_pid) and not bool(_eliminated.get(target_pid, false)):
+				_sounds.append("reverse")
 				var tmp: Array = _hands[sender_id]
 				_hands[sender_id] = _hands[target_pid]
 				_hands[target_pid] = tmp
@@ -1005,6 +1024,7 @@ func _apply_card_effect_and_advance(sender_id: int, card: Dictionary, action: Di
 
 	if DRAW_VALUES.has(val):
 		var dv := int(DRAW_VALUES[val])
+		_sounds.append("impact" if dv == 2 else "heavy")
 		if stacking == "off":
 			_advance_turn(1)
 			var victim := _current_pid()
@@ -1023,18 +1043,25 @@ func _apply_card_effect_and_advance(sender_id: int, card: Dictionary, action: Di
 
 	match val:
 		"SKIP":
+			_sounds.append("skip")
 			_advance_turn(2)
 		"SKIP_ALL":
+			_sounds.append("skip")
 			_drew_this_turn = false
 			_reset_turn_timer()
 			_log_line = "⚡ %s SKIPPED EVERYONE! Go again!" % get_player_name(sender_id)
 		"REVERSE":
+			_sounds.append("reverse")
 			_direction *= -1
 			if active_count == 2:
 				_advance_turn(2)
 			else:
 				_advance_turn(1)
 		_:
+			if val == "WILD":
+				_sounds.append("wild")
+			elif val == "DISCARD_ALL":
+				_sounds.append("shuffle")
 			_advance_turn(1)
 
 
@@ -1078,7 +1105,13 @@ func _check_mercy_elimination(pid: int) -> void:
 			_declare_winner(int(alive[0]))
 
 
+func _mark_sound(cue: String) -> void:
+	_sound_id += 1
+	_sounds = [cue]
+
+
 func _declare_winner(winner_pid: int) -> void:
+	_winner_pid = winner_pid
 	_game_over = true
 	if bool(_rules.get("team_mode", false)):
 		var win_team := str(_teams.get(winner_pid, "A"))
@@ -1163,6 +1196,9 @@ func get_state_for_peer(peer_id: int) -> Dictionary:
 		"log_line": _log_line,
 		"last_event": _last_event.duplicate(true),
 		"game_over": _game_over,
+		"sound_id": _sound_id,
+		"sounds": _sounds.duplicate(),
+		"won": _game_over and (peer_id == _winner_pid or (team_mode and _teams.get(peer_id) == _teams.get(_winner_pid))),
 		"winner_title": _winner_title,
 		"winner_subtitle": _winner_subtitle,
 	}
@@ -1170,7 +1206,43 @@ func get_state_for_peer(peer_id: int) -> Dictionary:
 
 # --- Client Tabletop UI Rendering (Seated First-Person POV 4-Player Card Table) ---
 
+static func _can_draw(state: Dictionary) -> bool:
+	return state.get("is_my_turn", false) and not state.get("drew_this_turn", false) and not state.get("game_over", false)
+
+
+static func _needs_draw(state: Dictionary) -> bool:
+	if not _can_draw(state):
+		return false
+	for card in state.get("my_hand", []):
+		if card.get("playable", false):
+			return false
+	return true
+
+
+## Only play public events from the reliable state channel. Personal prompts
+## are derived locally so spectators of another player's turn hear no ticking.
+static func sound_changes(previous: Dictionary, state: Dictionary) -> Array:
+	var cues: Array = []
+	if int(state.get("sound_id", 0)) > int(previous.get("sound_id", 0)):
+		cues.append_array(state.get("sounds", []))
+	if state.get("game_over", false):
+		if not previous.get("game_over", false):
+			cues.append("win" if state.get("won", false) else "lose")
+	elif state.get("is_my_turn", false):
+		# One private prompt when the arrow appears, never on animation ticks.
+		if _needs_draw(state) and not _needs_draw(previous):
+			cues.append("hint")
+		elif not previous.get("is_my_turn", false):
+			cues.append("turn")
+		var seconds := ceili(float(state.get("turn_time_left", 0)))
+		if seconds in [1, 2, 3] and seconds != ceili(float(previous.get("turn_time_left", 0))):
+			cues.append("tick")
+	return cues
+
+
 func apply_state(state: Dictionary) -> void:
+	for cue: String in sound_changes(latest_state, state):
+		AudioManager.play(cue)
 	super.apply_state(state)
 	var active_col := str(state.get("active_color", "Red"))
 	var col_hex := str(COLOR_HEX.get(active_col, "#EF3030"))
@@ -1182,14 +1254,8 @@ func apply_state(state: Dictionary) -> void:
 	var rules: Dictionary = state.get("rules", {})
 	var my_hand: Array = state.get("my_hand", [])
 
-	# Determine if player has ZERO playable cards on their turn -> show Draw Pointing Arrow!
-	var has_playable_card := false
-	for c in my_hand:
-		if bool(c.get("playable", false)):
-			has_playable_card = true
-			break
-	var can_draw := is_my_turn and (not bool(state.get("drew_this_turn", false))) and (not game_over)
-	var needs_draw := can_draw and (not has_playable_card)
+	var can_draw := _can_draw(state)
+	var needs_draw := _needs_draw(state)
 	var show_arrow := needs_draw and (PlayerSettings.draw_hint_arrow if PlayerSettings != null else true)
 
 	# Table center glow & animated turn-direction arrows

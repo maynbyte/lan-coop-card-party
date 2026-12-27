@@ -76,6 +76,9 @@ func set_pref(key: String, value: Variant) -> void:
 			auto_sort_hand = bool(value)
 		"sfx_enabled":
 			sfx_enabled = bool(value)
+			if AudioManager != null:
+				AudioManager.set_levels(80 if sfx_enabled else 0, AudioManager.music)
+				AudioManager.save_settings()
 		"haptics_enabled":
 			haptics_enabled = bool(value)
 		"draw_hint_arrow":

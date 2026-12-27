@@ -43,14 +43,14 @@ jobs:
       - name: Export Signed Debug APK
         run: |
           /tmp/godot/Godot_v4.8-stable_linux.x86_64 --headless --path . --import
-          /tmp/godot/Godot_v4.8-stable_linux.x86_64 --headless --path . --export-debug "Android" build/lan-coop-card-party.apk
-          ls -lh build/lan-coop-card-party.apk
+          /tmp/godot/Godot_v4.8-stable_linux.x86_64 --headless --path . --export-debug "Android" build/uno-party.apk
+          ls -lh build/uno-party.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: lan-coop-card-party-apk
-          path: build/lan-coop-card-party.apk
+          name: uno-party-apk
+          path: build/uno-party.apk
           retention-days: 30
 
       - name: Publish APK to GitHub Release v1.0.0
@@ -58,9 +58,9 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           if gh release view v1.0.0 >/dev/null 2>&1; then
-            gh release upload v1.0.0 build/lan-coop-card-party.apk --clobber
+            gh release upload v1.0.0 build/uno-party.apk --clobber
           else
-            gh release create v1.0.0 build/lan-coop-card-party.apk \
+            gh release create v1.0.0 build/uno-party.apk \
               --title "v1.0.0 — LAN Co-Op Card Party (5-in-1 Android APK)" \
-              --notes "5-in-1 Android LAN Co-Op Card Party Pack built with Godot 4.8 (arm64-v8a). Download \`lan-coop-card-party.apk\` on your phone, tap to install, connect all devices to the same Wi-Fi or mobile hotspot, and host/join a room!"
+              --notes "5-in-1 Android LAN Co-Op Card Party Pack built with Godot 4.8 (arm64-v8a). Download \`uno-party.apk\` on your phone, tap to install, connect all devices to the same Wi-Fi or mobile hotspot, and host/join a room!"
           fi

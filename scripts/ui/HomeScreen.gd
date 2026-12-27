@@ -176,6 +176,7 @@ func _build_ui() -> void:
 	var empty := StyleBoxEmpty.new()
 	for s in ["normal", "hover", "pressed", "focus"]:
 		pp_click.add_theme_stylebox_override(s, empty)
+	AudioManager.set_button_cue(pp_click, "pop")
 	pp_click.pressed.connect(_open_profile_modal)
 	profile_pill.add_child(pp_click)
 
@@ -202,6 +203,7 @@ func _build_ui() -> void:
 	var sp_r := Control.new()
 	sp_r.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top_bar.add_child(sp_r)
+	top_bar.add_child(SoundButton.new())
 
 	# Right: Theme Switcher + Settings Gear Button
 	_theme_btn = Button.new()
@@ -464,6 +466,7 @@ func _build_profile_modal() -> void:
 	rand_btn.custom_minimum_size.y = 42
 	rand_btn.add_theme_font_size_override("font_size", 15)
 	ThemeManager.style_accent_button(rand_btn, ThemeManager.BTN_PURPLE, Color.WHITE)
+	AudioManager.set_button_cue(rand_btn, "randomize")
 	rand_btn.pressed.connect(_on_randomize_profile)
 	pv.add_child(rand_btn)
 
@@ -525,6 +528,7 @@ func _build_profile_modal() -> void:
 		var empty_sb := StyleBoxEmpty.new()
 		for st in ["normal", "hover", "pressed", "focus"]:
 			btn.add_theme_stylebox_override(st, empty_sb)
+		AudioManager.set_button_cue(btn, "avatar")
 		btn.pressed.connect(_on_pick_avatar.bind(i))
 		slot.add_child(btn)
 		_avatar_pick_widgets.append(av_w)
@@ -542,6 +546,7 @@ func _build_profile_modal() -> void:
 	for hex in PROFILE_SWATCHES:
 		var cbtn := Button.new()
 		cbtn.custom_minimum_size = Vector2(40, 40)
+		AudioManager.set_button_cue(cbtn, "swatch")
 		cbtn.pressed.connect(_on_pick_color.bind(hex))
 		color_row.add_child(cbtn)
 		_color_buttons.append({"btn": cbtn, "hex": hex})
@@ -557,6 +562,7 @@ func _build_profile_modal() -> void:
 	save_btn.custom_minimum_size.y = 48
 	save_btn.add_theme_font_size_override("font_size", 18)
 	ThemeManager.style_accent_button(save_btn, ThemeManager.BTN_GREEN, Color.WHITE)
+	AudioManager.set_button_cue(save_btn, "confirm")
 	save_btn.pressed.connect(func():
 		_apply_profile()
 		_profile_modal.visible = false

@@ -69,12 +69,18 @@ func _build_ui() -> void:
 	_mount_point.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(_mount_point)
 
-	# Floating Top-Left: ONLY Clean Mode Badge (NO Lobby button!)
+	# Floating Top-Left: Clean Mode Badge + Sound Button (NO Lobby button on the tabletop!)
+	var top_hud := HBoxContainer.new()
+	top_hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_hud.position = Vector2(16, 10)
+	top_hud.add_theme_constant_override("separation", 8)
+	add_child(top_hud)
+
 	_mode_pill = PanelContainer.new()
 	_mode_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_mode_pill.position = Vector2(16, 10)
 	_mode_pill.add_theme_stylebox_override("panel", ThemeManager.make_button_box(ThemeManager.BTN_RED, ThemeManager.INK_DARK, 14, 3, 4))
-	add_child(_mode_pill)
+	top_hud.add_child(_mode_pill)
+	top_hud.add_child(SoundButton.new())
 
 	_mode_title_label = Label.new()
 	_mode_title_label.text = "CLASSIC UNO!"
