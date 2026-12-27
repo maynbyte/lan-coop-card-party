@@ -19,7 +19,10 @@ const COLOR_HEX := {
 }
 const DRAW_VALUES := {"DRAW2": 2, "WILD4": 4, "WILD6": 6, "WILD10": 10}
 
-const EMOTE_LIST := ["😂", "🔥", "😱", "😎", "😭", "👏"]
+const EMOTE_SOUNDS := {
+	"😂": "laugh", "🔥": "fire", "😱": "shock",
+	"😎": "cool", "😭": "tears", "👏": "clap",
+}
 const COLOR_SORT_ORDER := {"Red": 0, "Blue": 1, "Green": 2, "Yellow": 3, "Wild": 4}
 
 # Host Authoritative State
@@ -341,6 +344,7 @@ func _build_ui() -> void:
 	_pass_btn.custom_minimum_size = Vector2(114, 30)
 	_pass_btn.add_theme_font_size_override("font_size", 12)
 	ThemeManager.style_accent_button(_pass_btn, ThemeManager.BTN_YELLOW, ThemeManager.INK_DARK)
+	AudioManager.set_button_cue(_pass_btn, "")
 	_pass_btn.pressed.connect(func(): send_action({"type": "pass_turn"}))
 	feed_row.add_child(_pass_btn)
 
@@ -494,6 +498,7 @@ func _build_ui() -> void:
 	_emote_btn.custom_minimum_size = Vector2(44, 44)
 	_emote_btn.add_theme_font_size_override("font_size", 20)
 	ThemeManager.style_accent_button(_emote_btn, ThemeManager.BTN_YELLOW, ThemeManager.INK_DARK)
+	AudioManager.set_button_cue(_emote_btn, "tab")
 	_emote_btn.pressed.connect(func(): _emote_tray.visible = not _emote_tray.visible)
 	emote_wrap.add_child(_emote_btn)
 
@@ -507,12 +512,13 @@ func _build_ui() -> void:
 	var et_row := HBoxContainer.new()
 	et_row.add_theme_constant_override("separation", 4)
 	_emote_tray.add_child(et_row)
-	for em in EMOTE_LIST:
+	for em in EMOTE_SOUNDS:
 		var eb := Button.new()
 		eb.text = em
 		eb.custom_minimum_size = Vector2(36, 36)
 		eb.add_theme_font_size_override("font_size", 18)
 		ThemeManager.style_outline_button(eb, ThemeManager.CREAM_BORDER)
+		AudioManager.set_button_cue(eb, "")
 		eb.pressed.connect(_on_pick_emote.bind(em))
 		et_row.add_child(eb)
 
@@ -587,6 +593,7 @@ func _build_ui() -> void:
 
 func host_start_game() -> void:
 	_winner_pid = 0
+	_last_event = {}
 	_mark_sound("shuffle")
 	_rules = NetworkManager.game_settings.duplicate(true)
 	if _rules.is_empty():
@@ -767,7 +774,7 @@ func host_tick(delta: float) -> void:
 		return
 	_turn_time_left = maxf(0.0, _turn_time_left - delta)
 	if _turn_time_left <= 0.0:
-		_mark_sound("draw")
+		_mark_sound("penalty" if _pending_draw > 0 else "draw")
 		var cur := _current_pid()
 		if _pending_draw > 0:
 			_apply_take_pending_draw(cur, "Time up!")
@@ -894,7 +901,7 @@ func handle_action(sender_id: int, action: Dictionary) -> void:
 			if target_pid == sender_id or not _hands.has(target_pid):
 				return
 			if _hands[target_pid].size() == 1 and not bool(_uno_safe.get(target_pid, false)):
-				_mark_sound("impact")
+				_mark_sound("catch")
 				_hands[target_pid].append_array(_draw_from_deck(2))
 				_uno_safe[target_pid] = false
 				var tname := get_player_name(target_pid)
@@ -921,7 +928,7 @@ func handle_action(sender_id: int, action: Dictionary) -> void:
 					_turn_idx = jumper_pos
 				NetworkManager.broadcast_toast("⚡ %s JUMPED IN!" % pname, "#FFD43B")
 
-			_mark_sound("play")
+			_mark_sound("jump" if was_jump else "flight")
 			hand.remove_at(idx)
 			_discard.append(card)
 			var val := str(card["value"])
@@ -979,7 +986,7 @@ func handle_action(sender_id: int, action: Dictionary) -> void:
 				return
 			if _pending_draw > 0:
 				var taken := _pending_draw
-				_mark_sound("draw")
+				_mark_sound("penalty")
 				_apply_take_pending_draw(sender_id, "")
 				_record_event("draw_card", sender_id, {"count": taken, "penalty": true})
 				sync_all_peers()
@@ -1031,6 +1038,7 @@ func handle_action(sender_id: int, action: Dictionary) -> void:
 		"pass_turn":
 			if sender_id != _current_pid() or not _drew_this_turn:
 				return
+			_mark_sound("pass")
 			_log_line = "%s kept their card and passed." % pname
 			_advance_turn(1)
 			sync_all_peers()
@@ -1268,7 +1276,7 @@ static func _needs_draw(state: Dictionary) -> bool:
 
 ## Only play public events from the reliable state channel. Personal prompts
 ## are derived locally so spectators of another player's turn hear no ticking.
-static func sound_changes(previous: Dictionary, state: Dictionary) -> Array:
+static func sound_changes(previous: Dictionary, state: Dictionary, hints_enabled: bool = true) -> Array:
 	var cues: Array = []
 	if int(state.get("sound_id", 0)) > int(previous.get("sound_id", 0)):
 		cues.append_array(state.get("sounds", []))
@@ -1277,7 +1285,7 @@ static func sound_changes(previous: Dictionary, state: Dictionary) -> Array:
 			cues.append("win" if state.get("won", false) else "lose")
 	elif state.get("is_my_turn", false):
 		# One private prompt when the arrow appears, never on animation ticks.
-		if _needs_draw(state) and not _needs_draw(previous):
+		if hints_enabled and _needs_draw(state) and not _needs_draw(previous):
 			cues.append("hint")
 		elif not previous.get("is_my_turn", false):
 			cues.append("turn")
@@ -1288,7 +1296,7 @@ static func sound_changes(previous: Dictionary, state: Dictionary) -> Array:
 
 
 func apply_state(state: Dictionary) -> void:
-	for cue: String in sound_changes(latest_state, state):
+	for cue: String in sound_changes(latest_state, state, PlayerSettings.draw_hint_arrow):
 		AudioManager.play(cue)
 	super.apply_state(state)
 	var active_col := str(state.get("active_color", "Red"))
@@ -1521,6 +1529,7 @@ func _render_catch_slam_buttons(catchable_list: Array, game_over: bool) -> void:
 		slam_btn.add_theme_font_size_override("font_size", 17)
 		ThemeManager.style_accent_button(slam_btn, ThemeManager.BTN_RED, Color("#FFE066"))
 		slam_btn.add_theme_stylebox_override("normal", ThemeManager.make_button_box(ThemeManager.BTN_RED, ThemeManager.BTN_YELLOW, 18, 4, 6))
+		AudioManager.set_button_cue(slam_btn, "")
 		slam_btn.pressed.connect(func():
 			if PlayerSettings != null:
 				PlayerSettings.vibrate(40)
@@ -1770,8 +1779,10 @@ func _on_emote_received(sender_id: int, emote_id: String) -> void:
 		return
 	if not is_inside_tree() or _fx_layer == null:
 		return
-	if AudioManager != null:
-		AudioManager.play("emote")
+	# Play only on receipt, including the sender's local broadcast.
+	if not EMOTE_SOUNDS.has(emote_id):
+		return
+	AudioManager.play(EMOTE_SOUNDS[emote_id])
 	var anchor_pos := _get_seat_anchor_pos(sender_id)
 	var bubble := PanelContainer.new()
 	bubble.mouse_filter = Control.MOUSE_FILTER_IGNORE

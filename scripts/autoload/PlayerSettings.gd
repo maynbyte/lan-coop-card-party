@@ -10,7 +10,10 @@ var menu_theme: String = "cartoon" # "cartoon" | "sunset" | "night"
 var table_felt: String = "emerald" # "emerald" | "royal" | "arcade"
 var zoom_percent: int = 125 # 100 | 125 | 135
 var auto_sort_hand: bool = true
-var sfx_enabled: bool = true
+# The SOUND slider and Settings switch read the same saved volume.
+var sfx_enabled: bool:
+	get:
+		return AudioManager.effects > 0
 var haptics_enabled: bool = true
 var draw_hint_arrow: bool = true
 var emotes_enabled: bool = true
@@ -29,7 +32,6 @@ func load_settings() -> void:
 	table_felt = str(cfg.get_value("appearance", "table_felt", table_felt))
 	zoom_percent = int(cfg.get_value("appearance", "zoom_percent", zoom_percent))
 	auto_sort_hand = bool(cfg.get_value("appearance", "auto_sort_hand", auto_sort_hand))
-	sfx_enabled = bool(cfg.get_value("gameplay", "sfx_enabled", sfx_enabled))
 	haptics_enabled = bool(cfg.get_value("gameplay", "haptics_enabled", haptics_enabled))
 	draw_hint_arrow = bool(cfg.get_value("gameplay", "draw_hint_arrow", draw_hint_arrow))
 	emotes_enabled = bool(cfg.get_value("gameplay", "emotes_enabled", emotes_enabled))
@@ -43,7 +45,6 @@ func save_settings() -> void:
 	cfg.set_value("appearance", "table_felt", table_felt)
 	cfg.set_value("appearance", "zoom_percent", zoom_percent)
 	cfg.set_value("appearance", "auto_sort_hand", auto_sort_hand)
-	cfg.set_value("gameplay", "sfx_enabled", sfx_enabled)
 	cfg.set_value("gameplay", "haptics_enabled", haptics_enabled)
 	cfg.set_value("gameplay", "draw_hint_arrow", draw_hint_arrow)
 	cfg.set_value("gameplay", "emotes_enabled", emotes_enabled)
@@ -57,7 +58,8 @@ func reset_defaults() -> void:
 	table_felt = "emerald"
 	zoom_percent = 125
 	auto_sort_hand = true
-	sfx_enabled = true
+	AudioManager.set_levels(AudioManager.DEFAULT_EFFECTS, AudioManager.music)
+	_save_audio()
 	haptics_enabled = true
 	draw_hint_arrow = true
 	emotes_enabled = true
@@ -75,10 +77,8 @@ func set_pref(key: String, value: Variant) -> void:
 		"auto_sort_hand":
 			auto_sort_hand = bool(value)
 		"sfx_enabled":
-			sfx_enabled = bool(value)
-			if AudioManager != null:
-				AudioManager.set_levels(80 if sfx_enabled else 0, AudioManager.music)
-				AudioManager.save_settings()
+			AudioManager.enable_effects(bool(value))
+			_save_audio()
 		"haptics_enabled":
 			haptics_enabled = bool(value)
 		"draw_hint_arrow":
@@ -86,6 +86,11 @@ func set_pref(key: String, value: Variant) -> void:
 		"emotes_enabled":
 			emotes_enabled = bool(value)
 	save_settings()
+
+
+func _save_audio() -> void:
+	if AudioManager.save_settings() != OK:
+		push_warning("Could not save sound preferences.")
 
 
 func vibrate(duration_ms: int = 28) -> void:

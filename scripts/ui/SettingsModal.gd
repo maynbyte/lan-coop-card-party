@@ -104,6 +104,7 @@ func _build_ui() -> void:
 	reset_btn.custom_minimum_size = Vector2(124, 44)
 	reset_btn.add_theme_font_size_override("font_size", 14)
 	ThemeManager.style_accent_button(reset_btn, ThemeManager.BTN_PURPLE, Color.WHITE)
+	AudioManager.set_button_cue(reset_btn, "confirm")
 	reset_btn.pressed.connect(func(): PlayerSettings.reset_defaults())
 	footer.add_child(reset_btn)
 
@@ -128,6 +129,7 @@ func _build_ui() -> void:
 	save_btn.custom_minimum_size = Vector2(210, 46)
 	save_btn.add_theme_font_size_override("font_size", 17)
 	ThemeManager.style_accent_button(save_btn, ThemeManager.BTN_GREEN, Color.WHITE)
+	AudioManager.set_button_cue(save_btn, "confirm")
 	save_btn.pressed.connect(close_modal)
 	footer.add_child(save_btn)
 
@@ -164,7 +166,7 @@ func _rebuild_controls() -> void:
 	_add_toggle_card(_right_col, "Sound Effects", "Card swooshes & alert chimes", "sfx_enabled", PlayerSettings.sfx_enabled)
 	_add_toggle_card(_right_col, "Haptic Vibration", "Vibrate on plays & catches", "haptics_enabled", PlayerSettings.haptics_enabled)
 	_add_toggle_card(_right_col, "Draw Hint Arrow", "Point to deck when no cards match", "draw_hint_arrow", PlayerSettings.draw_hint_arrow)
-	_add_toggle_card(_right_col, "In-Game Emotes", "Show player emote bubbles", "emotes_enabled", PlayerSettings.emotes_enabled)
+	_add_toggle_card(_right_col, "In-Game Emotes", "Show and hear player reactions", "emotes_enabled", PlayerSettings.emotes_enabled)
 
 
 func _add_segment_card(parent: VBoxContainer, title: String, key: String, values: Array, labels: Array, current_val: Variant) -> void:
@@ -198,6 +200,7 @@ func _add_segment_card(parent: VBoxContainer, title: String, key: String, values
 		else:
 			ThemeManager.style_accent_button(btn, ThemeManager.BTN_BLUE, Color.WHITE)
 			btn.modulate = Color(1, 1, 1, 0.8)
+		AudioManager.set_button_cue(btn, "swatch")
 		btn.pressed.connect(func(): PlayerSettings.set_pref(key, opt_val))
 		row.add_child(btn)
 
@@ -231,5 +234,6 @@ func _add_toggle_card(parent: VBoxContainer, title: String, subtitle: String, ke
 	btn.custom_minimum_size = Vector2(72, 34)
 	btn.add_theme_font_size_override("font_size", 13)
 	ThemeManager.style_accent_button(btn, ThemeManager.BTN_GREEN if current_val else ThemeManager.BTN_GRAY, Color.WHITE)
+	AudioManager.set_button_cue(btn, "swatch" if current_val else "confirm")
 	btn.pressed.connect(func(): PlayerSettings.set_pref(key, not current_val))
 	row.add_child(btn)

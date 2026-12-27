@@ -217,6 +217,7 @@ func _build_ui() -> void:
 	gear_btn.custom_minimum_size = Vector2(46, 42)
 	gear_btn.add_theme_font_size_override("font_size", 20)
 	ThemeManager.style_accent_button(gear_btn, ThemeManager.BTN_BLUE, Color.WHITE)
+	AudioManager.set_button_cue(gear_btn, "tab")
 	gear_btn.pressed.connect(func(): _settings_modal.open_modal(false))
 	top_bar.add_child(gear_btn)
 

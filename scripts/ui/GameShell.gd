@@ -109,6 +109,7 @@ func _build_ui() -> void:
 	_settings_btn.offset_bottom = -12
 	_settings_btn.add_theme_font_size_override("font_size", 22)
 	ThemeManager.style_accent_button(_settings_btn, ThemeManager.BTN_YELLOW, ThemeManager.INK_DARK)
+	AudioManager.set_button_cue(_settings_btn, "tab")
 	_settings_btn.pressed.connect(func(): _settings_modal.open_modal(true))
 	add_child(_settings_btn)
 

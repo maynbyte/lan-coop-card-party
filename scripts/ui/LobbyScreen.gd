@@ -231,6 +231,7 @@ func _build_ui() -> void:
 	_tab_modes_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_tab_modes_btn.custom_minimum_size.y = 40
 	_tab_modes_btn.add_theme_font_size_override("font_size", 15)
+	AudioManager.set_button_cue(_tab_modes_btn, "")
 	_tab_modes_btn.pressed.connect(func(): _switch_host_tab("modes"))
 	tab_row.add_child(_tab_modes_btn)
 
@@ -239,6 +240,7 @@ func _build_ui() -> void:
 	_tab_rules_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_tab_rules_btn.custom_minimum_size.y = 40
 	_tab_rules_btn.add_theme_font_size_override("font_size", 15)
+	AudioManager.set_button_cue(_tab_rules_btn, "")
 	_tab_rules_btn.pressed.connect(func(): _switch_host_tab("rules"))
 	tab_row.add_child(_tab_rules_btn)
 
@@ -283,6 +285,7 @@ func _build_ui() -> void:
 	reset_rules_btn.custom_minimum_size = Vector2(92, 32)
 	reset_rules_btn.add_theme_font_size_override("font_size", 12)
 	ThemeManager.style_outline_button(reset_rules_btn, ThemeManager.BTN_BLUE)
+	AudioManager.set_button_cue(reset_rules_btn, "confirm")
 	reset_rules_btn.pressed.connect(func(): NetworkManager.apply_uno_preset(_last_preset_id))
 	rules_hdr.add_child(reset_rules_btn)
 
@@ -302,6 +305,7 @@ func _build_ui() -> void:
 	_host_deal_btn = Button.new()
 	_host_deal_btn.custom_minimum_size.y = 48
 	_host_deal_btn.add_theme_font_size_override("font_size", 18)
+	AudioManager.set_button_cue(_host_deal_btn, "")
 	_host_deal_btn.pressed.connect(func(): NetworkManager.request_start_game())
 	r_v.add_child(_host_deal_btn)
 
@@ -369,6 +373,8 @@ func _build_ui() -> void:
 
 
 func _switch_host_tab(tab_name: String) -> void:
+	if tab_name != _active_host_tab:
+		AudioManager.play("tab")
 	_active_host_tab = tab_name
 	_update_host_tab_visuals()
 
@@ -526,6 +532,7 @@ func _refresh_host_view(ordered: Array, pcount: int, rules: Dictionary, active_p
 		var empty := StyleBoxEmpty.new()
 		for st in ["normal", "hover", "pressed", "focus"]:
 			hit.add_theme_stylebox_override(st, empty)
+		AudioManager.set_button_cue(hit, "confirm")
 		hit.pressed.connect(func(): NetworkManager.apply_uno_preset(pid_s))
 		card_panel.add_child(hit)
 
@@ -676,6 +683,7 @@ func _add_toggle_rule_card(title: String, subtitle: String, key: String) -> void
 	btn.custom_minimum_size = Vector2(64, 34)
 	btn.add_theme_font_size_override("font_size", 13)
 	ThemeManager.style_accent_button(btn, ThemeManager.BTN_GREEN if val else ThemeManager.BTN_GRAY, Color.WHITE)
+	AudioManager.set_button_cue(btn, "swatch" if val else "confirm")
 	btn.pressed.connect(func(): NetworkManager.update_game_setting(key, not val))
 	row.add_child(btn)
 
@@ -718,5 +726,6 @@ func _add_segment_rule_card(title: String, subtitle: String, key: String, values
 		else:
 			ThemeManager.style_accent_button(btn, ThemeManager.BTN_BLUE, Color.WHITE)
 			btn.modulate = Color(1, 1, 1, 0.82)
+		AudioManager.set_button_cue(btn, "swatch")
 		btn.pressed.connect(func(): NetworkManager.update_game_setting(key, opt_val))
 		seg_row.add_child(btn)

@@ -80,6 +80,9 @@ func _test_uno_classic() -> void:
 	var st := mode.get_state_for_peer(1)
 	_assert(st["my_hand"].size() == 7, "Classic UNO deals 7 cards each")
 	_assert(st["is_my_turn"] == true, "Player 1 goes first")
+	mode.handle_action(1, {"type": "call_uno"})
+	var shouted := mode.get_state_for_peer(2)
+	_assert(shouted["sounds"] == ["call"] and not shouted["last_event"]["safe"], "On-turn shout sounds without granting immunity")
 
 	# Force a Wild card and play it with chosen color Blue
 	mode._hands[1][0] = {"uid": 9001, "color": "Wild", "value": "WILD"}
@@ -102,6 +105,12 @@ func _test_uno_classic() -> void:
 	_assert(mode._hands[1].size() == 1, "Player 1 now holds 1 card")
 	mode.handle_action(2, {"type": "catch_uno", "target_pid": 1})
 	_assert(mode._hands[1].size() == 3, "Catching uncalled UNO! deals +2 penalty cards")
+	var caught := mode.get_state_for_peer(1)
+	_assert(caught["sounds"] == ["catch"], "Confirmed Catch has a single slam cue")
+	mode.handle_action(2, {"type": "catch_uno", "target_pid": 1})
+	_assert(UnoMode.sound_changes(caught, mode.get_state_for_peer(1)).is_empty(), "Rejected second catch is silent")
+	mode.handle_action(1, {"type": "restart"})
+	_assert(mode.get_state_for_peer(1)["last_event"].is_empty(), "Restart clears the previous slam animation")
 	mode.free()
 
 
@@ -123,6 +132,7 @@ func _test_uno_chaos_stack_and_jump_in() -> void:
 	var p3_before: int = mode._hands[3].size()
 	mode.handle_action(3, {"type": "draw_card"})
 	_assert(mode._hands[3].size() == p3_before + 6 and mode._pending_draw == 0, "P3 takes all 6 stacked cards and clears stack")
+	_assert(mode.get_state_for_peer(3)["sounds"] == ["penalty"], "Stack pickup has a distinct sound")
 
 	# Jump-In: Current turn is P4, top card is Green 8; P2 slams exact Green 8 out of turn!
 	mode._discard.append({"uid": 8010, "color": "Green", "value": "8"})
@@ -130,6 +140,10 @@ func _test_uno_chaos_stack_and_jump_in() -> void:
 	mode._hands[2][0] = {"uid": 8011, "color": "Green", "value": "8"}
 	mode.handle_action(2, {"type": "play_card", "card_index": 0})
 	_assert(mode._current_pid() == 3, "Jump-In by P2 hijacks turn order and advances to P3")
+	_assert(mode.get_state_for_peer(1)["sounds"] == ["jump"], "Jump-In replaces the normal throw")
+	mode._drew_this_turn = true
+	mode.handle_action(3, {"type": "pass_turn"})
+	_assert(mode.get_state_for_peer(1)["sounds"] == ["pass"], "Pass sounds after host validation")
 	mode.free()
 
 
@@ -246,12 +260,21 @@ func _test_full_ui_and_quick_solo() -> void:
 	_assert(lobby.is_node_ready(), "LobbyScreen mounted and built Host view cleanly")
 	_assert(lobby._host_body.visible and not lobby._guest_body.visible, "Host sees full Mode & Rules lobby view")
 	_assert(lobby._modes_tab_panel.visible and not lobby._rules_tab_panel.visible, "Host Lobby defaults to Game Modes tab")
-	lobby._switch_host_tab("rules")
+	AudioManager.set_levels(60, AudioManager.music)
+	lobby._tab_rules_btn.pressed.emit()
+	_assert(AudioManager._players["tab"].playing, "Host tab switch gives tactile feedback")
+	AudioManager._players["tab"].stop()
+	lobby._tab_rules_btn.pressed.emit()
+	_assert(not AudioManager._players["tab"].playing, "Reselecting the current tab is silent")
 	_assert(lobby._rules_tab_panel.visible and not lobby._modes_tab_panel.visible, "Host Lobby switches cleanly to Custom Rules tab")
 	lobby.free()
 
 	# PlayerSettings preferences update cleanly
 	PlayerSettings.set_pref("table_felt", "royal")
+	PlayerSettings.set_pref("sfx_enabled", false)
+	_assert(AudioManager.effects == 0 and not PlayerSettings.sfx_enabled, "Settings mutes the effects slider")
+	PlayerSettings.set_pref("sfx_enabled", true)
+	_assert(AudioManager.effects == 60, "Re-enabling effects restores the selected volume")
 	_assert(PlayerSettings.table_felt == "royal", "PlayerSettings updates table_felt preference")
 	PlayerSettings.reset_defaults()
 	_assert(PlayerSettings.table_felt == "emerald" and PlayerSettings.zoom_percent == 125, "PlayerSettings.reset_defaults restores emerald & 125% zoom")
@@ -285,6 +308,7 @@ func _test_full_ui_and_quick_solo() -> void:
 	var other := active.get_state_for_peer(2)
 	var prior := {"sound_id": blocked["sound_id"]}
 	_assert(UnoMode.sound_changes(prior, blocked) == ["hint"], "No match gives one draw prompt instead of two chimes")
+	_assert(UnoMode.sound_changes(prior, blocked, false) == ["turn"], "Disabling hints keeps the ordinary turn chime")
 	_assert(UnoMode.sound_changes(prior, other).is_empty(), "Other phones do not hear the draw prompt")
 	var repeated := blocked.duplicate(true)
 	repeated["turn_time_left"] = 6.5
@@ -313,6 +337,20 @@ func _test_full_ui_and_quick_solo() -> void:
 	var fx_before := active._fx_layer.get_child_count()
 	NetworkManager.send_emote("😂")
 	_assert(active._fx_layer.get_child_count() > fx_before, "In-game emote spawns comic speech bubble")
+	for emoji in UnoMode.EMOTE_SOUNDS:
+		NetworkManager.send_emote(emoji)
+		var cue: String = UnoMode.EMOTE_SOUNDS[emoji]
+		_assert(AudioManager._players[cue].playing, "Emote plays %s" % cue)
+		AudioManager._players[cue].stop()
+	PlayerSettings.emotes_enabled = false
+	var bubbles := active._fx_layer.get_child_count()
+	NetworkManager.send_emote("😂")
+	_assert(not AudioManager._players["laugh"].playing and bubbles == active._fx_layer.get_child_count(), "Disabled emotes stay silent and hidden")
+	PlayerSettings.emotes_enabled = true
+	AudioManager.set_levels(0, AudioManager.music)
+	NetworkManager.send_emote("🔥")
+	_assert(not AudioManager._players["fire"].playing and bubbles < active._fx_layer.get_child_count(), "Effects mute preserves emote visuals")
+	AudioManager.set_levels(old_level, AudioManager.music)
 
 	# Island Arena glossy square tiles + seat-targeted Skip / Reverse / Wild +4 animations
 	_assert(active._local_avatar.square_tile, "Island Arena renders local avatar as glossy square tile")
@@ -402,7 +440,8 @@ func _test_audio() -> void:
 		_assert(stream != null and stream.get_length() > 0, "Loaded effect %s" % cue)
 	_assert(AudioManager._theme.stream.loop, "Music loops")
 	var path := "user://test-audio-%s.cfg" % Time.get_ticks_usec()
-	AudioManager.set_levels(0, 42)
+	AudioManager.set_levels(37, 42)
+	AudioManager.enable_effects(false)
 	AudioManager.play("draw")
 	_assert(not AudioManager._players["draw"].playing and AudioManager._theme.playing, "Effects mute independently")
 	_assert(AudioManager.save_settings(path) == OK, "Saved audio preferences")
@@ -411,6 +450,8 @@ func _test_audio() -> void:
 	_assert(AudioManager._players["draw"].playing and not AudioManager._theme.playing, "Music mutes independently")
 	AudioManager.load_settings(path)
 	_assert(AudioManager.effects == 0 and AudioManager.music == 42, "Restored saved levels")
+	AudioManager.enable_effects(true)
+	_assert(AudioManager.effects == 37 and AudioManager.music == 42, "Saved mute remembers the last effects volume independently of music")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 	AudioManager.set_levels(old_sfx, old_music)
 
@@ -420,6 +461,11 @@ func _test_audio() -> void:
 	_assert(button._layer.visible and button._layer.find_children("*", "HSlider", true, false).size() == 2, "Sound controls open")
 	button._close()
 	_assert(not button._layer.visible, "Sound controls close")
+	AudioManager.enable_effects(false)
+	button._open()
+	_assert(button._effects_slider.value == 0 and not PlayerSettings.sfx_enabled, "Previously opened slider follows Settings mute")
+	button._close()
+	AudioManager.set_levels(old_sfx, old_music)
 	button.free()
 
 	var mode := _spawn_uno("speed_blitz")
@@ -443,6 +489,6 @@ func _test_audio() -> void:
 	var before := mode.get_state_for_peer(1)
 	mode.handle_action(2, {"type": "play_card", "card_index": 0, "chosen_color": "Red"})
 	var after := mode.get_state_for_peer(1)
-	_assert(UnoMode.sound_changes(before, after) == ["play", "wild"], "Remote Wild confirmed")
+	_assert(UnoMode.sound_changes(before, after) == ["flight", "wild"], "Remote Wild confirmed")
 	_assert(UnoMode.sound_changes(after, after).is_empty(), "Duplicate game state is silent")
 	mode.free()
