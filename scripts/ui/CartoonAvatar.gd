@@ -23,6 +23,8 @@ var is_active_turn: bool = false
 var is_danger_alert: bool = false
 var is_eliminated: bool = false
 var is_selected: bool = false
+var square_tile: bool = false # Glossy rounded-square portrait tile (Island Arena seats!)
+var skip_flash: float = 0.0 # > 0 draws red prohibition 🚫 overlay over skipped player
 var card_count_badge: int = -1 # >= 0 displays top-right circular count pill
 
 var _pulse: float = 0.0
@@ -46,6 +48,7 @@ func configure(opts: Dictionary) -> void:
 	is_danger_alert = bool(opts.get("danger_alert", false))
 	is_eliminated = bool(opts.get("eliminated", false))
 	is_selected = bool(opts.get("selected", false))
+	square_tile = bool(opts.get("square_tile", square_tile))
 	card_count_badge = int(opts.get("card_count", -1))
 	if opts.has("diameter"):
 		var d := float(opts["diameter"])
@@ -53,9 +56,20 @@ func configure(opts: Dictionary) -> void:
 	queue_redraw()
 
 
+func trigger_skip_flash() -> void:
+	skip_flash = 1.35
+	queue_redraw()
+
+
 func _process(delta: float) -> void:
+	var needs_draw := false
 	if is_active_turn or is_selected or is_danger_alert:
 		_pulse += delta * (7.5 if is_danger_alert else 4.5)
+		needs_draw = true
+	if skip_flash > 0.0:
+		skip_flash = maxf(0.0, skip_flash - delta * 1.15)
+		needs_draw = true
+	if needs_draw:
 		queue_redraw()
 
 
@@ -74,37 +88,70 @@ func _draw() -> void:
 	var c := size * 0.5
 	var r := d * 0.43
 
-	# Pulsing red warning halo when player forgot UNO!, or golden active-turn/selected aura
-	if is_danger_alert:
-		var glow_r := r + 6.5 + sin(_pulse) * 3.0
-		draw_circle(c, glow_r + 4.0, Color(0.95, 0.2, 0.2, 0.48))
-		draw_circle(c, glow_r, Color("#FF4D4F"))
-	elif is_active_turn or is_selected:
-		var glow_r := r + 5.5 + sin(_pulse) * 2.0
-		draw_circle(c, glow_r + 2.5, Color(1.0, 0.85, 0.2, 0.35))
-		draw_circle(c, glow_r, Color("#FFD43B"))
+	if square_tile:
+		var side := d * 0.84
+		var tile_rect := Rect2(c - Vector2(side, side) * 0.5, Vector2(side, side))
+		var corner := int(clampf(side * 0.20, 10.0, 18.0))
+		if is_danger_alert:
+			var glow_pad := 5.0 + sin(_pulse) * 2.5
+			var g_sb := StyleBoxFlat.new()
+			g_sb.bg_color = Color(0.98, 0.18, 0.25, 0.55)
+			g_sb.set_corner_radius_all(corner + 5)
+			draw_style_box(g_sb, tile_rect.grow(glow_pad))
+		elif is_active_turn or is_selected:
+			var glow_pad := 4.5 + sin(_pulse) * 2.0
+			var g_sb := StyleBoxFlat.new()
+			g_sb.bg_color = Color(1.0, 0.84, 0.20, 0.65)
+			g_sb.set_corner_radius_all(corner + 5)
+			draw_style_box(g_sb, tile_rect.grow(glow_pad))
 
-	# Outer dark comic outline + colored frame ring
-	draw_circle(c, r + 3.0, ThemeManager.INK_DARK)
-	draw_circle(c, r + 0.5, Color.WHITE if not is_selected else Color("#FFF3B0"))
-	var ring_col := Color("#6C757D") if is_eliminated else avatar_color
-	draw_circle(c, r - 2.0, ring_col)
-	draw_circle(c, r - 5.2, ring_col.lightened(0.45))
+		var tile_col := Color("#6C757D") if is_eliminated else avatar_color
+		var bg_sb := StyleBoxFlat.new()
+		bg_sb.bg_color = tile_col
+		bg_sb.border_color = Color("#FFF59D") if is_active_turn else Color.WHITE
+		bg_sb.set_border_width_all(4)
+		bg_sb.set_corner_radius_all(corner)
+		bg_sb.shadow_color = Color(0.05, 0.1, 0.24, 0.40)
+		bg_sb.shadow_size = 5
+		bg_sb.shadow_offset = Vector2(0, 3)
+		draw_style_box(bg_sb, tile_rect)
+
+		var inner_sb := StyleBoxFlat.new()
+		inner_sb.bg_color = tile_col.lightened(0.32)
+		inner_sb.set_corner_radius_all(maxi(4, corner - 3))
+		draw_style_box(inner_sb, tile_rect.grow(-5.0))
+	else:
+		# Pulsing red warning halo when player forgot UNO!, or golden active-turn/selected aura
+		if is_danger_alert:
+			var glow_r := r + 6.5 + sin(_pulse) * 3.0
+			draw_circle(c, glow_r + 4.0, Color(0.95, 0.2, 0.2, 0.48))
+			draw_circle(c, glow_r, Color("#FF4D4F"))
+		elif is_active_turn or is_selected:
+			var glow_r := r + 5.5 + sin(_pulse) * 2.0
+			draw_circle(c, glow_r + 2.5, Color(1.0, 0.85, 0.2, 0.35))
+			draw_circle(c, glow_r, Color("#FFD43B"))
+
+		# Outer dark comic outline + colored frame ring
+		draw_circle(c, r + 3.0, ThemeManager.INK_DARK)
+		draw_circle(c, r + 0.5, Color.WHITE if not is_selected else Color("#FFF3B0"))
+		var ring_col := Color("#6C757D") if is_eliminated else avatar_color
+		draw_circle(c, r - 2.0, ring_col)
+		draw_circle(c, r - 5.2, ring_col.lightened(0.45))
 
 	var style := _resolved_style()
 	match style:
 		0:
-			_draw_headphones_kid(c, r * 0.92)
+			_draw_headphones_kid(c, r * 0.88)
 		1:
-			_draw_cap_kid(c, r * 0.92)
+			_draw_cap_kid(c, r * 0.88)
 		2:
-			_draw_shades_kid(c, r * 0.92)
+			_draw_shades_kid(c, r * 0.88)
 		3:
-			_draw_cat_hoodie_kid(c, r * 0.92)
+			_draw_cat_hoodie_kid(c, r * 0.88)
 		4:
-			_draw_star_glasses_kid(c, r * 0.92)
+			_draw_star_glasses_kid(c, r * 0.88)
 		_:
-			_draw_bot_face(c, r * 0.92)
+			_draw_bot_face(c, r * 0.88)
 
 	# Host golden crown on top-left
 	if is_host_player:
@@ -120,6 +167,14 @@ func _draw() -> void:
 		])
 		draw_colored_polygon(pts, Color("#FFD43B"))
 		draw_polyline(pts + PackedVector2Array([pts[0]]), ThemeManager.INK_DARK, 1.8, true)
+
+	# Red Prohibition 🚫 Skip Flash Overlay directly over skipped avatar!
+	if skip_flash > 0.01:
+		var sa := minf(1.0, skip_flash)
+		draw_circle(c, r * 0.92, Color(0.92, 0.16, 0.22, 0.42 * sa))
+		draw_arc(c, r * 0.70, 0.0, TAU, 32, Color(1.0, 0.25, 0.25, sa), maxf(4.0, r * 0.16), true)
+		var sr := r * 0.48
+		draw_line(c + Vector2(-sr, -sr), c + Vector2(sr, sr), Color(1.0, 0.25, 0.25, sa), maxf(4.0, r * 0.16), true)
 
 	# Eliminated X overlay
 	if is_eliminated:

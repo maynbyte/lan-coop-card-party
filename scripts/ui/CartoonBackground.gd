@@ -1,51 +1,82 @@
 class_name CartoonBackground
 extends Control
 ## Procedural vector-drawn cartoony background supporting:
-## - "cartoon" / "sunset" / "night": sunny radial sunburst sky + drifting card silhouettes & sparkles
-## - "table": seated first-person trapezoidal perspective wooden-rimmed felt card table
+## - "cartoon" / "sunset" / "night": sunny radial sunburst sky + drifting puffy cartoon clouds + rolling island hills
+## - "table": vibrant circular miniature Island Globe Arena matching the cartoony 3D island aesthetic
+##            (ocean, drifting clouds, sunlit island tabletop, stylized trees/bushes, sculpted embossed "UNO" center)
 ##            supporting PlayerSettings.table_felt ("emerald" | "royal" | "arcade")
 
 @export var style_mode: String = "cartoon"
 
 const SKY_PALETTES := {
 	"cartoon": {
-		"base": Color("#0F74D6"),
-		"ray": Color("#2BA6F2"),
-		"center": Color("#4FD2FF"),
+		"base": Color("#148CE8"),
+		"ray": Color("#38B6FF"),
+		"center": Color("#7BE8FF"),
 		"sparkle": Color("#FFE066"),
+		"cloud": Color(1.0, 1.0, 1.0, 0.80),
+		"hill_back": Color("#55C83B"),
+		"hill_front": Color("#84E543"),
 	},
 	"sunset": {
 		"base": Color("#D94E4E"),
 		"ray": Color("#F78436"),
 		"center": Color("#FFD166"),
 		"sparkle": Color("#FFF3B0"),
+		"cloud": Color(1.0, 0.92, 0.82, 0.72),
+		"hill_back": Color("#B84A39"),
+		"hill_front": Color("#E07A3F"),
 	},
 	"night": {
-		"base": Color("#1C2352"),
-		"ray": Color("#2E3B82"),
-		"center": Color("#4A63BF"),
+		"base": Color("#141B42"),
+		"ray": Color("#263473"),
+		"center": Color("#465EB5"),
 		"sparkle": Color("#64DFDF"),
+		"cloud": Color(0.66, 0.78, 1.0, 0.22),
+		"hill_back": Color("#1D523A"),
+		"hill_front": Color("#2A724F"),
 	},
 }
 
-const FELT_PALETTES := {
+const ISLAND_PALETTES := {
 	"emerald": {
-		"room": Color("#144D78"),
-		"felt": Color("#179E7B"),
-		"ray": Color("#24BA92"),
-		"cushion": Color("#0E6E54"),
+		"ocean_outer": Color("#0F6AC9"),
+		"ocean_mid": Color("#1CA9F5"),
+		"ocean_glow": Color("#5CE6FF"),
+		"cliff": Color("#2D9436"),
+		"grass_outer": Color("#56BE32"),
+		"grass_mid": Color("#85DD38"),
+		"grass_hi": Color("#B6F247"),
+		"emboss_shadow": Color("#4EA92A"),
+		"emboss_top": Color("#99EC42"),
+		"tree_dark": Color("#389C2F"),
+		"tree_light": Color("#6AD642"),
 	},
 	"royal": {
-		"room": Color("#0E2954"),
-		"felt": Color("#1A66B8"),
-		"ray": Color("#2A84DE"),
-		"cushion": Color("#0F427D"),
+		"ocean_outer": Color("#0B2A63"),
+		"ocean_mid": Color("#1662BA"),
+		"ocean_glow": Color("#4FC3FF"),
+		"cliff": Color("#1B5896"),
+		"grass_outer": Color("#2178C4"),
+		"grass_mid": Color("#389BE8"),
+		"grass_hi": Color("#6EC4FF"),
+		"emboss_shadow": Color("#1A66AD"),
+		"emboss_top": Color("#5CB5F8"),
+		"tree_dark": Color("#1C5FA6"),
+		"tree_light": Color("#4BA6F5"),
 	},
 	"arcade": {
-		"room": Color("#1B143D"),
-		"felt": Color("#4B2E83"),
-		"ray": Color("#6442A8"),
-		"cushion": Color("#2E1959"),
+		"ocean_outer": Color("#1B1042"),
+		"ocean_mid": Color("#3B1F7A"),
+		"ocean_glow": Color("#7A49D9"),
+		"cliff": Color("#4E2285"),
+		"grass_outer": Color("#6B32B0"),
+		"grass_mid": Color("#8949D6"),
+		"grass_hi": Color("#AE72F7"),
+		"emboss_shadow": Color("#5B2899"),
+		"emboss_top": Color("#9F62ED"),
+		"tree_dark": Color("#562296"),
+		"tree_light": Color("#9D5EF0"),
 	},
 }
 
@@ -80,7 +111,7 @@ func _draw() -> void:
 		return
 
 	if style_mode == "table":
-		_draw_seated_card_table(w, h)
+		_draw_island_arena(w, h)
 	else:
 		_draw_sunburst_sky(w, h)
 
@@ -91,19 +122,20 @@ func _draw_sunburst_sky(w: float, h: float) -> void:
 	var ray_col: Color = pal["ray"]
 	var center_col: Color = pal["center"]
 	var sparkle_col: Color = pal["sparkle"]
+	var cloud_col: Color = pal["cloud"]
 
 	if _accent_tint.a > 0.01:
 		ray_col = ray_col.lerp(_accent_tint, 0.14)
 
 	draw_rect(Rect2(Vector2.ZERO, size), base_col)
 
-	var center := Vector2(w * 0.34, h * 0.5)
-	var radius := maxf(w, h) * 1.15
-	var ray_count := 18
-	var spin := _anim_t * 0.045
+	var center := Vector2(w * 0.30, h * 0.45)
+	var radius := maxf(w, h) * 1.18
+	var ray_count := 16
+	var spin := _anim_t * 0.042
 	for i in range(ray_count):
 		var a0 := spin + (TAU / float(ray_count)) * float(i)
-		var a1 := a0 + (TAU / float(ray_count)) * 0.48
+		var a1 := a0 + (TAU / float(ray_count)) * 0.46
 		var pts := PackedVector2Array([
 			center,
 			center + Vector2(cos(a0), sin(a0)) * radius,
@@ -112,34 +144,139 @@ func _draw_sunburst_sky(w: float, h: float) -> void:
 		draw_colored_polygon(pts, Color(ray_col.r, ray_col.g, ray_col.b, 0.42))
 
 	for ring in range(4, 0, -1):
-		var r := float(ring) * minf(w, h) * 0.17
-		draw_circle(center, r, Color(center_col.r, center_col.g, center_col.b, 0.12))
+		var r := float(ring) * minf(w, h) * 0.18
+		draw_circle(center, r, Color(center_col.r, center_col.g, center_col.b, 0.13))
+
+	# Drifting puffy cartoon clouds
+	for ci in range(4):
+		var speed := 14.0 if (ci % 2 == 0) else 9.0
+		var cx := fmod(_anim_t * speed + float(ci) * (w * 0.31), w + 180.0) - 90.0
+		var cy := h * (0.14 + float(ci % 3) * 0.13)
+		_draw_cloud(Vector2(cx, cy), 34.0 + float(ci % 2) * 10.0, cloud_col)
+
+	# Rolling sunny cartoon island hills along the bottom edge
+	_draw_ellipse_filled(Vector2(w * 0.24, h * 1.03), w * 0.44, h * 0.24, pal["hill_back"])
+	_draw_ellipse_filled(Vector2(w * 0.78, h * 1.04), w * 0.46, h * 0.25, pal["hill_front"])
 
 	var cards := [
-		Vector3(0.08, 0.25, -0.25),
+		Vector3(0.07, 0.27, -0.25),
 		Vector3(0.45, 0.18, 0.22),
-		Vector3(0.72, 0.12, 0.35),
-		Vector3(0.92, 0.36, -0.2),
+		Vector3(0.92, 0.32, -0.2),
 		Vector3(0.06, 0.78, 0.3),
-		Vector3(0.47, 0.85, -0.18),
-		Vector3(0.91, 0.84, 0.24),
+		Vector3(0.91, 0.80, 0.24),
 	]
 	for idx in range(cards.size()):
 		var c: Vector3 = cards[idx]
-		var bob := sin(_anim_t * 1.1 + float(idx) * 1.3) * 8.0
+		var bob := sin(_anim_t * 1.1 + float(idx) * 1.3) * 7.0
 		var pos := Vector2(w * c.x, h * c.y + bob)
-		_draw_ghost_card(pos, Vector2(54, 78), c.z)
+		_draw_ghost_card(pos, Vector2(52, 74), c.z)
 
 	var stars := [
 		Vector2(0.14, 0.18), Vector2(0.39, 0.23), Vector2(0.44, 0.60),
 		Vector2(0.05, 0.56), Vector2(0.56, 0.09), Vector2(0.84, 0.15),
-		Vector2(0.17, 0.90), Vector2(0.51, 0.76),
+		Vector2(0.17, 0.88), Vector2(0.51, 0.76),
 	]
 	for idx in range(stars.size()):
 		var sp: Vector2 = stars[idx]
 		var pulse := 0.75 + 0.35 * sin(_anim_t * 2.4 + float(idx) * 0.9)
 		var pos := Vector2(w * sp.x, h * sp.y)
-		_draw_sparkle(pos, 8.5 * pulse, Color(sparkle_col.r, sparkle_col.g, sparkle_col.b, 0.75))
+		_draw_sparkle(pos, 8.5 * pulse, Color(sparkle_col.r, sparkle_col.g, sparkle_col.b, 0.78))
+
+
+func _draw_island_arena(w: float, h: float) -> void:
+	var felt_key := PlayerSettings.table_felt if PlayerSettings != null else "emerald"
+	var ip: Dictionary = ISLAND_PALETTES.get(felt_key, ISLAND_PALETTES["emerald"])
+
+	# 1. Vibrant ocean-sky radial backdrop
+	draw_rect(Rect2(Vector2.ZERO, size), ip["ocean_outer"])
+	var sky_c := Vector2(w * 0.5, h * 0.48)
+	draw_circle(sky_c, maxf(w, h) * 0.60, ip["ocean_mid"])
+	draw_circle(sky_c, maxf(w, h) * 0.42, Color(ip["ocean_glow"].r, ip["ocean_glow"].g, ip["ocean_glow"].b, 0.52))
+
+	# Soft drifting white cartoon clouds peeking in the 4 ocean corners
+	var cloud_col := Color(1.0, 1.0, 1.0, 0.62)
+	var drift := sin(_anim_t * 0.45) * 12.0
+	_draw_cloud(Vector2(w * 0.07 + drift, h * 0.14), 48.0, cloud_col)
+	_draw_cloud(Vector2(w * 0.91 - drift, h * 0.13), 56.0, cloud_col)
+	_draw_cloud(Vector2(w * 0.04 - drift * 0.7, h * 0.75), 46.0, cloud_col)
+	_draw_cloud(Vector2(w * 0.95 + drift * 0.7, h * 0.77), 52.0, cloud_col)
+
+	# 2. Miniature Circular Island Globe Tabletop
+	var island_c := Vector2(w * 0.5, h * 0.57)
+	var rx := w * 0.405
+	var ry := h * 0.475
+
+	# Water shoreline foam ring
+	_draw_ellipse_filled(island_c + Vector2(0, 8), rx * 1.08, ry * 1.08, Color(1, 1, 1, 0.24))
+
+	# Island 3D dark-green cliff underside
+	_draw_ellipse_filled(island_c + Vector2(0, 16), rx * 1.015, ry * 1.02, ip["cliff"])
+
+	# Layered sunlit lime-green island surface
+	_draw_ellipse_filled(island_c, rx, ry, ip["grass_outer"])
+	_draw_ellipse_filled(island_c + Vector2(-w * 0.01, -h * 0.025), rx * 0.91, ry * 0.89, ip["grass_mid"])
+	_draw_ellipse_filled(island_c + Vector2(-w * 0.02, -h * 0.065), rx * 0.68, ry * 0.64, ip["grass_hi"])
+
+	# Soft active-color island glow right around center discard pile
+	if _accent_tint.a > 0.05:
+		_draw_ellipse_filled(Vector2(w * 0.5, h * 0.48), rx * 0.52, ry * 0.44, Color(_accent_tint.r, _accent_tint.g, _accent_tint.b, 0.16))
+
+	# 3. Stylized 3D Cartoon Pine Cones & Bushes around the Island Rim (just like reference!)
+	_draw_cone_tree(Vector2(w * 0.22, h * 0.34), 30.0, ip["tree_dark"], ip["tree_light"])
+	_draw_cone_tree(Vector2(w * 0.27, h * 0.28), 24.0, ip["tree_dark"], ip["tree_light"])
+	_draw_cone_tree(Vector2(w * 0.73, h * 0.30), 28.0, ip["tree_dark"], ip["tree_light"])
+	_draw_cone_tree(Vector2(w * 0.79, h * 0.33), 34.0, ip["tree_dark"], ip["tree_light"])
+
+	# Cute round cartoon bush on lower-right rim & left rim
+	draw_circle(Vector2(w * 0.86, h * 0.73), 52.0, ip["tree_dark"])
+	draw_circle(Vector2(w * 0.85, h * 0.71), 44.0, ip["tree_light"])
+	draw_circle(Vector2(w * 0.14, h * 0.66), 34.0, ip["tree_dark"])
+	draw_circle(Vector2(w * 0.135, h * 0.645), 28.0, ip["tree_light"])
+
+	# 4. Giant Sculpted Embossed "UNO" Letters on the Island Center!
+	var font := ThemeDB.fallback_font
+	if font != null:
+		var uno_c := Vector2(w * 0.495, h * 0.505)
+		var fsize := int(clampf(minf(w, h) * 0.22, 82.0, 140.0))
+		var tsz := font.get_string_size("UNO", HORIZONTAL_ALIGNMENT_CENTER, -1, fsize)
+		draw_set_transform(uno_c, -0.32, Vector2.ONE)
+		var base_pt := Vector2(-tsz.x * 0.5, tsz.y * 0.30)
+		draw_string(font, base_pt + Vector2(0, 11.0), "UNO", HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, ip["emboss_shadow"])
+		draw_string(font, base_pt, "UNO", HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, ip["emboss_top"])
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+func _draw_ellipse_filled(center: Vector2, rx: float, ry: float, col: Color) -> void:
+	var segs := 44
+	var pts := PackedVector2Array()
+	pts.resize(segs)
+	for i in range(segs):
+		var a := (TAU / float(segs)) * float(i)
+		pts[i] = center + Vector2(cos(a) * rx, sin(a) * ry)
+	draw_colored_polygon(pts, col)
+
+
+func _draw_cloud(pos: Vector2, r: float, col: Color) -> void:
+	draw_circle(pos, r, col)
+	draw_circle(pos + Vector2(r * 0.68, r * 0.12), r * 0.72, col)
+	draw_circle(pos + Vector2(-r * 0.65, r * 0.16), r * 0.66, col)
+	draw_circle(pos + Vector2(r * 0.18, -r * 0.25), r * 0.74, col)
+
+
+func _draw_cone_tree(base: Vector2, s: float, dark_col: Color, light_col: Color) -> void:
+	_draw_ellipse_filled(base + Vector2(4, 5), s * 0.65, s * 0.30, Color(0.06, 0.25, 0.09, 0.28))
+	var full := PackedVector2Array([
+		base + Vector2(0, -s * 1.45),
+		base + Vector2(s * 0.68, 4.0),
+		base + Vector2(-s * 0.68, 4.0),
+	])
+	draw_colored_polygon(full, dark_col)
+	var lit := PackedVector2Array([
+		base + Vector2(0, -s * 1.45),
+		base + Vector2(s * 0.20, 4.0),
+		base + Vector2(-s * 0.68, 4.0),
+	])
+	draw_colored_polygon(lit, light_col)
 
 
 func _draw_ghost_card(center: Vector2, sz: Vector2, angle: float) -> void:
@@ -163,126 +300,3 @@ func _draw_sparkle(pos: Vector2, r: float, col: Color) -> void:
 		pos + Vector2(-r * 0.28, -r * 0.28),
 	])
 	draw_colored_polygon(pts, col)
-
-
-func _draw_seated_card_table(w: float, h: float) -> void:
-	var felt_key := PlayerSettings.table_felt if PlayerSettings != null else "emerald"
-	var fp: Dictionary = FELT_PALETTES.get(felt_key, FELT_PALETTES["emerald"])
-	var room_col: Color = fp["room"]
-	var felt_col: Color = fp["felt"]
-	var ray_col: Color = fp["ray"]
-	var cushion_col: Color = fp["cushion"]
-
-	# Cozy room backdrop behind top corners
-	draw_rect(Rect2(Vector2.ZERO, size), room_col)
-
-	# Seated first-person trapezoidal wooden table (narrower across top, wider at bottom foreground!)
-	var top_inset := w * 0.068
-	var bot_inset := w * 0.004
-	var top_y := h * 0.028
-	var bot_y := h * 0.992
-
-	var wood_outer := PackedVector2Array([
-		Vector2(top_inset, top_y),
-		Vector2(w - top_inset, top_y),
-		Vector2(w - bot_inset, bot_y),
-		Vector2(bot_inset, bot_y),
-	])
-	draw_colored_polygon(wood_outer, ThemeManager.TABLE_WOOD)
-	draw_polyline(_close_poly(wood_outer), ThemeManager.INK_DARK, 5.5, true)
-
-	# Warm wood upper specular bevel
-	var wood_hi := PackedVector2Array([
-		Vector2(top_inset + 7.0, top_y + 6.0),
-		Vector2(w - top_inset - 7.0, top_y + 6.0),
-		Vector2(w - bot_inset - 8.0, bot_y - 6.0),
-		Vector2(bot_inset + 8.0, bot_y - 6.0),
-	])
-	draw_polyline(_close_poly(wood_hi), Color(ThemeManager.TABLE_WOOD_LIGHT.r, ThemeManager.TABLE_WOOD_LIGHT.g, ThemeManager.TABLE_WOOD_LIGHT.b, 0.72), 4.0, true)
-
-	# Recessed dark-wood inner cushion lip
-	var felt_top_in := w * 0.098
-	var felt_bot_in := w * 0.044
-	var felt_top_y := h * 0.088
-	var felt_bot_y := h * 0.916
-
-	var lip_poly := PackedVector2Array([
-		Vector2(felt_top_in - 6.0, felt_top_y - 6.0),
-		Vector2(w - felt_top_in + 6.0, felt_top_y - 6.0),
-		Vector2(w - felt_bot_in + 7.0, felt_bot_y + 6.0),
-		Vector2(felt_bot_in - 7.0, felt_bot_y + 6.0),
-	])
-	draw_colored_polygon(lip_poly, ThemeManager.TABLE_WOOD_DARK)
-	draw_polyline(_close_poly(lip_poly), ThemeManager.INK_DARK, 3.2, true)
-
-	# Felt play surface polygon
-	var felt_poly := PackedVector2Array([
-		Vector2(felt_top_in, felt_top_y),
-		Vector2(w - felt_top_in, felt_top_y),
-		Vector2(w - felt_bot_in, felt_bot_y),
-		Vector2(felt_bot_in, felt_bot_y),
-	])
-	draw_colored_polygon(felt_poly, felt_col)
-
-	# Inner top-edge cushion shadow for seated 3D depth
-	var top_shadow := PackedVector2Array([
-		Vector2(felt_top_in, felt_top_y),
-		Vector2(w - felt_top_in, felt_top_y),
-		Vector2(w - felt_top_in + 4.0, felt_top_y + 22.0),
-		Vector2(felt_top_in - 4.0, felt_top_y + 22.0),
-	])
-	draw_colored_polygon(top_shadow, Color(cushion_col.r, cushion_col.g, cushion_col.b, 0.45))
-
-	# Subtle sunburst rays clipped cleanly inside the trapezoidal felt
-	var center := Vector2(w * 0.5, h * 0.45)
-	var ray_count := 16
-	for i in range(ray_count):
-		var a0 := (TAU / float(ray_count)) * float(i)
-		var a1 := a0 + (TAU / float(ray_count)) * 0.46
-		var p1 := _ray_convex_hit(center, Vector2(cos(a0), sin(a0)), felt_poly)
-		var p2 := _ray_convex_hit(center, Vector2(cos(a1), sin(a1)), felt_poly)
-		draw_colored_polygon(PackedVector2Array([center, p1, p2]), Color(ray_col.r, ray_col.g, ray_col.b, 0.28))
-
-	# Center active-color felt glow
-	var glow_col := _accent_tint if _accent_tint.a > 0.05 else ray_col
-	draw_circle(center, minf(w, h) * 0.30, Color(glow_col.r, glow_col.g, glow_col.b, 0.14))
-	draw_circle(center, minf(w, h) * 0.19, Color(1, 1, 1, 0.07))
-
-	# Crisp comic ink outline on inner felt rim
-	draw_polyline(_close_poly(felt_poly), ThemeManager.INK_DARK, 3.0, true)
-
-	# Decorative cartoon brass corner studs on the wooden frame
-	var studs := [
-		Vector2(top_inset + 14.0, top_y + 14.0),
-		Vector2(w - top_inset - 14.0, top_y + 14.0),
-		Vector2(bot_inset + 20.0, bot_y - 16.0),
-		Vector2(w - bot_inset - 20.0, bot_y - 16.0),
-	]
-	for st in studs:
-		draw_circle(st, 6.0, ThemeManager.INK_DARK)
-		draw_circle(st, 3.8, ThemeManager.TABLE_WOOD_LIGHT)
-
-
-func _close_poly(pts: PackedVector2Array) -> PackedVector2Array:
-	var closed := PackedVector2Array(pts)
-	if not pts.is_empty():
-		closed.append(pts[0])
-	return closed
-
-
-func _ray_convex_hit(origin: Vector2, dir: Vector2, poly: PackedVector2Array) -> Vector2:
-	var best_t := 10000.0
-	var n := poly.size()
-	for i in range(n):
-		var a := poly[i]
-		var b := poly[(i + 1) % n]
-		var e := b - a
-		var denom := dir.x * e.y - dir.y * e.x
-		if absf(denom) < 0.00001:
-			continue
-		var diff := a - origin
-		var t := (diff.x * e.y - diff.y * e.x) / denom
-		var u := (diff.x * dir.y - diff.y * dir.x) / denom
-		if t > 0.0 and u >= -0.001 and u <= 1.001 and t < best_t:
-			best_t = t
-	return origin + dir * best_t

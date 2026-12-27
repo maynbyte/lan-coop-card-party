@@ -55,11 +55,15 @@ var _pending_wild_card_index: int = -1
 var _pending_swap_card_index: int = -1
 var _last_played_seq: int = 0
 var _seat_side_by_pid: Dictionary = {} # pid -> "bottom" | "left" | "top" | "right"
+var _avatar_by_pid: Dictionary = {} # pid -> CartoonAvatar for seat-targeted VFX
+var _skip_flash_until_by_pid: Dictionary = {} # pid -> msec timestamp for persistent skip 🚫 flash
 var _emote_cooldown_until: int = 0
+var _match_elapsed: float = 0.0
 
-# UI Nodes (Seated First-Person POV 4-Player Landscape Card Table)
+# UI Nodes (Cartoony Island Globe Arena 4-Player Landscape Card Table)
 var _table_bg: CartoonBackground
 var _top_right_hud: HBoxContainer
+var _match_clock_lbl: Label
 var _dir_badge: PanelContainer
 var _dir_lbl: Label
 var _timer_badge: PanelContainer
@@ -82,7 +86,7 @@ var _log_panel: PanelContainer
 var _log_label: Label
 var _pass_btn: Button
 
-# Lower-Left Draw Deck + Pointing Arrow + Emote Tray
+# Upper-Left Angled Draw Deck + Floating Crystal Pointer + Bottom-Right Emote Tray
 var _draw_deck_corner: HBoxContainer
 var _draw_card_view: UnoCardView
 var _draw_arrow: DrawArrowPointer
@@ -95,7 +99,7 @@ var _draw_hint_lbl: Label
 # Prominent Catch UNO! Slam Overlay
 var _catch_overlay_box: VBoxContainer
 
-# Foreground Local Player Hand + Banner + Starburst UNO!
+# Foreground Local Player Hand + Square Glowing Avatar + Starburst UNO!
 var _hand_fan_stage: Control
 var _local_banner: PanelContainer
 var _local_avatar: CartoonAvatar
@@ -112,6 +116,13 @@ var _modal_buttons: HFlowContainer
 var _result_backdrop: ColorRect
 var _result_mount: CenterContainer
 var _cached_hand_cards: Array = []
+
+
+func _process(delta: float) -> void:
+	if _match_clock_lbl != null and not bool(latest_state.get("game_over", false)):
+		_match_elapsed += delta
+		var total_sec := int(_match_elapsed)
+		_match_clock_lbl.text = "⏱ %02d:%02d" % [total_sec / 60, total_sec % 60]
 
 
 func _exit_tree() -> void:
@@ -135,32 +146,44 @@ func _build_ui() -> void:
 	if not PlayerSettings.settings_changed.is_connected(_on_player_settings_changed):
 		PlayerSettings.settings_changed.connect(_on_player_settings_changed)
 
-	# Full-bleed seated trapezoidal wooden-rimmed felt card table
+	# Full-bleed vibrant Island Globe Arena
 	_table_bg = CartoonBackground.new()
 	_table_bg.style_mode = "table"
 	add_child(_table_bg)
 
-	# --- TOP-RIGHT FLOATING HUD (Direction + Shot Clock, beside GameShell's ⚙ button) ---
+	# --- TOP-LEFT FLOATING HUD (Golden Match Clock + Direction + Shot Clock, matching reference!) ---
 	_top_right_hud = HBoxContainer.new()
 	_top_right_hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_top_right_hud.anchor_left = 1.0
-	_top_right_hud.anchor_right = 1.0
+	_top_right_hud.anchor_left = 0.0
+	_top_right_hud.anchor_right = 0.0
 	_top_right_hud.anchor_top = 0.0
 	_top_right_hud.anchor_bottom = 0.0
-	_top_right_hud.offset_left = -270
-	_top_right_hud.offset_right = -66
+	_top_right_hud.offset_left = 14
+	_top_right_hud.offset_right = 310
 	_top_right_hud.offset_top = 10
-	_top_right_hud.offset_bottom = 48
-	_top_right_hud.alignment = BoxContainer.ALIGNMENT_END
+	_top_right_hud.offset_bottom = 46
+	_top_right_hud.alignment = BoxContainer.ALIGNMENT_BEGIN
 	_top_right_hud.add_theme_constant_override("separation", 6)
 	add_child(_top_right_hud)
+
+	var clock_pill := PanelContainer.new()
+	clock_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var clk_sb := ThemeManager.make_panel_box(Color(0.08, 0.22, 0.42, 0.56), Color(1, 1, 1, 0.65), 16, 2, 4)
+	clk_sb.content_margin_left = 10
+	clk_sb.content_margin_right = 12
+	clock_pill.add_theme_stylebox_override("panel", clk_sb)
+	_match_clock_lbl = Label.new()
+	_match_clock_lbl.text = "⏱ 00:00"
+	ThemeManager.style_comic_label(_match_clock_lbl, 14, Color("#FFE066"), 4)
+	clock_pill.add_child(_match_clock_lbl)
+	_top_right_hud.add_child(clock_pill)
 
 	_dir_badge = PanelContainer.new()
 	_dir_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_dir_badge.add_theme_stylebox_override("panel", ThemeManager.make_button_box(ThemeManager.BTN_BLUE, ThemeManager.INK_DARK, 14, 3, 4))
 	_dir_lbl = Label.new()
 	_dir_lbl.text = "↻ CW"
-	ThemeManager.style_comic_label(_dir_lbl, 13, Color.WHITE, 4)
+	ThemeManager.style_comic_label(_dir_lbl, 12, Color.WHITE, 4)
 	_dir_badge.add_child(_dir_lbl)
 	_top_right_hud.add_child(_dir_badge)
 
@@ -170,7 +193,7 @@ func _build_ui() -> void:
 	_timer_badge.add_theme_stylebox_override("panel", ThemeManager.make_button_box(ThemeManager.BTN_YELLOW, ThemeManager.INK_DARK, 16, 3, 4))
 	_timer_lbl = Label.new()
 	_timer_lbl.text = "⏱ 10s"
-	ThemeManager.style_comic_label(_timer_lbl, 14, Color.WHITE, 4)
+	ThemeManager.style_comic_label(_timer_lbl, 13, Color.WHITE, 4)
 	_timer_badge.add_child(_timer_lbl)
 	_top_right_hud.add_child(_timer_badge)
 
@@ -321,23 +344,23 @@ func _build_ui() -> void:
 	_pass_btn.pressed.connect(func(): send_action({"type": "pass_turn"}))
 	feed_row.add_child(_pass_btn)
 
-	# --- LOWER-LEFT CORNER: DRAW DECK + POINTING ARROW + EMOTE BUTTON/TRAY ---
+	# --- UPPER-LEFT ISLAND RIM: ANGLED 3D DRAW DECK + FLOATING GOLDEN CRYSTAL POINTER ---
 	_draw_deck_corner = HBoxContainer.new()
 	_draw_deck_corner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_draw_deck_corner.anchor_left = 0.0
 	_draw_deck_corner.anchor_right = 0.0
-	_draw_deck_corner.anchor_top = 1.0
-	_draw_deck_corner.anchor_bottom = 1.0
-	_draw_deck_corner.offset_left = 20
-	_draw_deck_corner.offset_right = 180
-	_draw_deck_corner.offset_top = -146
-	_draw_deck_corner.offset_bottom = -8
-	_draw_deck_corner.alignment = BoxContainer.ALIGNMENT_BEGIN
-	_draw_deck_corner.add_theme_constant_override("separation", 10)
+	_draw_deck_corner.anchor_top = 0.0
+	_draw_deck_corner.anchor_bottom = 0.0
+	_draw_deck_corner.offset_left = 108
+	_draw_deck_corner.offset_right = 216
+	_draw_deck_corner.offset_top = 56
+	_draw_deck_corner.offset_bottom = 200
+	_draw_deck_corner.alignment = BoxContainer.ALIGNMENT_CENTER
+	_draw_deck_corner.z_index = 28
 	add_child(_draw_deck_corner)
 
 	var draw_col := VBoxContainer.new()
-	draw_col.alignment = BoxContainer.ALIGNMENT_END
+	draw_col.alignment = BoxContainer.ALIGNMENT_CENTER
 	draw_col.add_theme_constant_override("separation", 4)
 	_draw_deck_corner.add_child(draw_col)
 
@@ -347,61 +370,27 @@ func _build_ui() -> void:
 
 	_draw_card_view = UnoCardView.new()
 	_draw_card_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_draw_card_view.pivot_offset = Vector2(36, 50)
+	_draw_card_view.rotation_degrees = -22.0
 	_draw_card_view.card_pressed.connect(func(_d: Dictionary): send_action({"type": "draw_card"}))
 	draw_deck_anchor.add_child(_draw_card_view)
 
-	# Bouncing golden arrow pointing diagonally down-left directly at the lower-left Draw Deck!
+	# Floating golden 3D crystal pointer hovering directly above the angled Draw Deck!
 	_draw_arrow = DrawArrowPointer.new()
 	_draw_arrow.visible = false
-	_draw_arrow.point_angle = 2.35
-	_draw_arrow.position = Vector2(56, -42)
-	_draw_arrow.size = Vector2(74, 74)
+	_draw_arrow.position = Vector2(2, -52)
+	_draw_arrow.size = Vector2(68, 74)
 	_draw_arrow.z_index = 45
 	draw_deck_anchor.add_child(_draw_arrow)
 
 	_draw_pill_btn = Button.new()
 	_draw_pill_btn.text = "DRAW"
-	_draw_pill_btn.custom_minimum_size = Vector2(82, 30)
+	_draw_pill_btn.custom_minimum_size = Vector2(84, 28)
 	_draw_pill_btn.add_theme_font_size_override("font_size", 12)
 	ThemeManager.style_accent_button(_draw_pill_btn, ThemeManager.BTN_GREEN, Color.WHITE)
 	AudioManager.set_button_cue(_draw_pill_btn, "")
 	_draw_pill_btn.pressed.connect(func(): send_action({"type": "draw_card"}))
 	draw_col.add_child(_draw_pill_btn)
-
-	# Emote Button + Floating 6-Emote Tray beside the lower-left Draw Deck
-	var emote_wrap := Control.new()
-	emote_wrap.custom_minimum_size = Vector2(46, 134)
-	emote_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_draw_deck_corner.add_child(emote_wrap)
-
-	_emote_btn = Button.new()
-	_emote_btn.text = "😀"
-	_emote_btn.position = Vector2(0, 62)
-	_emote_btn.size = Vector2(44, 44)
-	_emote_btn.custom_minimum_size = Vector2(44, 44)
-	_emote_btn.add_theme_font_size_override("font_size", 20)
-	ThemeManager.style_accent_button(_emote_btn, ThemeManager.BTN_YELLOW, ThemeManager.INK_DARK)
-	_emote_btn.pressed.connect(func(): _emote_tray.visible = not _emote_tray.visible)
-	emote_wrap.add_child(_emote_btn)
-
-	_emote_tray = PanelContainer.new()
-	_emote_tray.visible = false
-	_emote_tray.z_index = 60
-	_emote_tray.position = Vector2(-10, 4)
-	_emote_tray.add_theme_stylebox_override("panel", ThemeManager.make_cartoon_panel(ThemeManager.CREAM_CARD, ThemeManager.INK_DARK, 18, 3, 6, 4))
-	emote_wrap.add_child(_emote_tray)
-
-	var et_row := HBoxContainer.new()
-	et_row.add_theme_constant_override("separation", 4)
-	_emote_tray.add_child(et_row)
-	for em in EMOTE_LIST:
-		var eb := Button.new()
-		eb.text = em
-		eb.custom_minimum_size = Vector2(36, 36)
-		eb.add_theme_font_size_override("font_size", 18)
-		ThemeManager.style_outline_button(eb, ThemeManager.CREAM_BORDER)
-		eb.pressed.connect(_on_pick_emote.bind(em))
-		et_row.add_child(eb)
 
 	# --- HIGH-VISIBILITY CATCH UNO! SLAM OVERLAY ---
 	_catch_overlay_box = VBoxContainer.new()
@@ -420,8 +409,8 @@ func _build_ui() -> void:
 	hint_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hint_wrap.anchor_left = 0.22
 	hint_wrap.anchor_right = 0.78
-	hint_wrap.anchor_top = 0.595
-	hint_wrap.anchor_bottom = 0.665
+	hint_wrap.anchor_top = 0.585
+	hint_wrap.anchor_bottom = 0.655
 	hint_wrap.z_index = 35
 	add_child(hint_wrap)
 
@@ -440,43 +429,92 @@ func _build_ui() -> void:
 	ThemeManager.style_comic_label(_draw_hint_lbl, 12, ThemeManager.INK_DARK, 0)
 	_draw_hint_panel.add_child(_draw_hint_lbl)
 
-	# --- HUGE CLOSE-UP FOREGROUND PLAYER HAND (Seated First-Person POV) ---
+	# --- GIANT FOREGROUND PLAYER HAND FAN (Playable Cards Pop UP Higher!) ---
 	_hand_fan_stage = Control.new()
-	_hand_fan_stage.anchor_left = 0.16
-	_hand_fan_stage.anchor_right = 0.85
-	_hand_fan_stage.anchor_top = 0.64
+	_hand_fan_stage.anchor_left = 0.21
+	_hand_fan_stage.anchor_right = 0.84
+	_hand_fan_stage.anchor_top = 0.63
 	_hand_fan_stage.anchor_bottom = 1.03
 	_hand_fan_stage.resized.connect(_layout_local_hand_fan)
 	add_child(_hand_fan_stage)
 
-	# Local Player Seated Nameplate overlapping bottom foreground edge
-	var bottom_pill_wrap := CenterContainer.new()
-	bottom_pill_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bottom_pill_wrap.anchor_left = 0.26
-	bottom_pill_wrap.anchor_right = 0.74
-	bottom_pill_wrap.anchor_top = 0.90
-	bottom_pill_wrap.anchor_bottom = 0.995
-	bottom_pill_wrap.z_index = 36
-	add_child(bottom_pill_wrap)
-
+	# Bottom-Left Glowing Square Local Player Avatar + Name (right beside gold ⚙ gear, matching reference!)
 	_local_banner = PanelContainer.new()
 	_local_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bottom_pill_wrap.add_child(_local_banner)
+	_local_banner.anchor_left = 0.0
+	_local_banner.anchor_right = 0.0
+	_local_banner.anchor_top = 1.0
+	_local_banner.anchor_bottom = 1.0
+	_local_banner.offset_left = 74
+	_local_banner.offset_right = 196
+	_local_banner.offset_top = -124
+	_local_banner.offset_bottom = -8
+	_local_banner.z_index = 36
+	_local_banner.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+	add_child(_local_banner)
 
-	var lb_row := HBoxContainer.new()
-	lb_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	lb_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	lb_row.add_theme_constant_override("separation", 8)
-	_local_banner.add_child(lb_row)
+	var lb_col := VBoxContainer.new()
+	lb_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lb_col.alignment = BoxContainer.ALIGNMENT_CENTER
+	lb_col.add_theme_constant_override("separation", 2)
+	_local_banner.add_child(lb_col)
+
+	var lav_wrap := CenterContainer.new()
+	lav_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lb_col.add_child(lav_wrap)
 
 	_local_avatar = CartoonAvatar.new()
-	_local_avatar.configure({"name": "You", "color": "#FF6B9D", "diameter": 36.0})
-	lb_row.add_child(_local_avatar)
+	_local_avatar.configure({"name": "You", "color": "#FF6B9D", "square_tile": true, "diameter": 78.0})
+	lav_wrap.add_child(_local_avatar)
 
 	_local_name_lbl = Label.new()
-	_local_name_lbl.text = "YOUR HAND"
-	ThemeManager.style_comic_label(_local_name_lbl, 14, Color.WHITE, 4)
-	lb_row.add_child(_local_name_lbl)
+	_local_name_lbl.text = "You"
+	_local_name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ThemeManager.style_comic_label(_local_name_lbl, 15, Color.WHITE, 5)
+	lb_col.add_child(_local_name_lbl)
+
+	# Bottom-Right Emote Button + Floating 6-Emote Tray beside UNO! Starburst
+	var emote_wrap := Control.new()
+	emote_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	emote_wrap.anchor_left = 1.0
+	emote_wrap.anchor_right = 1.0
+	emote_wrap.anchor_top = 1.0
+	emote_wrap.anchor_bottom = 1.0
+	emote_wrap.offset_left = -200
+	emote_wrap.offset_right = -146
+	emote_wrap.offset_top = -122
+	emote_wrap.offset_bottom = -12
+	emote_wrap.z_index = 46
+	add_child(emote_wrap)
+
+	_emote_btn = Button.new()
+	_emote_btn.text = "😀"
+	_emote_btn.position = Vector2(4, 62)
+	_emote_btn.size = Vector2(44, 44)
+	_emote_btn.custom_minimum_size = Vector2(44, 44)
+	_emote_btn.add_theme_font_size_override("font_size", 20)
+	ThemeManager.style_accent_button(_emote_btn, ThemeManager.BTN_YELLOW, ThemeManager.INK_DARK)
+	_emote_btn.pressed.connect(func(): _emote_tray.visible = not _emote_tray.visible)
+	emote_wrap.add_child(_emote_btn)
+
+	_emote_tray = PanelContainer.new()
+	_emote_tray.visible = false
+	_emote_tray.z_index = 60
+	_emote_tray.position = Vector2(-196, 4)
+	_emote_tray.add_theme_stylebox_override("panel", ThemeManager.make_cartoon_panel(ThemeManager.CREAM_CARD, ThemeManager.INK_DARK, 18, 3, 6, 4))
+	emote_wrap.add_child(_emote_tray)
+
+	var et_row := HBoxContainer.new()
+	et_row.add_theme_constant_override("separation", 4)
+	_emote_tray.add_child(et_row)
+	for em in EMOTE_LIST:
+		var eb := Button.new()
+		eb.text = em
+		eb.custom_minimum_size = Vector2(36, 36)
+		eb.add_theme_font_size_override("font_size", 18)
+		ThemeManager.style_outline_button(eb, ThemeManager.CREAM_BORDER)
+		eb.pressed.connect(_on_pick_emote.bind(em))
+		et_row.add_child(eb)
 
 	# Bottom-Right Always-Clickable Golden Starburst UNO! Shout Button
 	_uno_starburst_btn = CartoonStarburstButton.new()
@@ -484,8 +522,8 @@ func _build_ui() -> void:
 	_uno_starburst_btn.anchor_right = 1.0
 	_uno_starburst_btn.anchor_top = 1.0
 	_uno_starburst_btn.anchor_bottom = 1.0
-	_uno_starburst_btn.offset_left = -144
-	_uno_starburst_btn.offset_right = -12
+	_uno_starburst_btn.offset_left = -142
+	_uno_starburst_btn.offset_right = -10
 	_uno_starburst_btn.offset_top = -108
 	_uno_starburst_btn.offset_bottom = -8
 	_uno_starburst_btn.z_index = 38
@@ -1028,6 +1066,8 @@ func _apply_card_effect_and_advance(sender_id: int, card: Dictionary, action: Di
 		if stacking == "off":
 			_advance_turn(1)
 			var victim := _current_pid()
+			_last_event["victim_pid"] = victim
+			_last_event["victim_name"] = get_player_name(victim)
 			_hands[victim].append_array(_draw_from_deck(dv))
 			_uno_safe[victim] = false
 			_log_line = "💥 %s took +%d cards and was skipped!" % [get_player_name(victim), dv]
@@ -1039,12 +1079,19 @@ func _apply_card_effect_and_advance(sender_id: int, card: Dictionary, action: Di
 			_pending_draw_tier = dv
 			_log_line = "🔥 DRAW STACK IS +%d! Stack or take %d cards!" % [_pending_draw, _pending_draw]
 			_advance_turn(1)
+			var next_victim := _current_pid()
+			_last_event["victim_pid"] = next_victim
+			_last_event["victim_name"] = get_player_name(next_victim)
 		return
 
 	match val:
 		"SKIP":
 			_sounds.append("skip")
-			_advance_turn(2)
+			_advance_turn(1)
+			var skipped_pid := _current_pid()
+			_last_event["victim_pid"] = skipped_pid
+			_last_event["victim_name"] = get_player_name(skipped_pid)
+			_advance_turn(1)
 		"SKIP_ALL":
 			_sounds.append("skip")
 			_drew_this_turn = false
@@ -1409,23 +1456,17 @@ func apply_state(state: Dictionary) -> void:
 		"is_host": bool(local_player.get("is_host", local_peer_id == 1)),
 		"is_turn": is_my_turn,
 		"eliminated": bool(local_player.get("eliminated", false)),
-		"diameter": 36.0,
+		"square_tile": true,
+		"diameter": 78.0,
 	})
-	var banner_bg := ThemeManager.BTN_ORANGE if is_my_turn else ThemeManager.CREAM_CARD
-	var banner_border := ThemeManager.BTN_YELLOW if is_my_turn else ThemeManager.INK_DARK
-	var lb_sb := ThemeManager.make_button_box(banner_bg, banner_border, 20, 3, 4)
-	lb_sb.content_margin_left = 8
-	lb_sb.content_margin_right = 16
-	lb_sb.content_margin_top = 3
-	lb_sb.content_margin_bottom = 5
-	_local_banner.add_theme_stylebox_override("panel", lb_sb)
-
+	_avatar_by_pid[local_peer_id] = _local_avatar
+	_local_banner.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 	if is_my_turn:
-		_local_name_lbl.text = "%s%s • YOUR TURN!" % [my_name.to_upper(), team_suffix]
-		ThemeManager.style_comic_label(_local_name_lbl, 14, Color.WHITE, 4)
+		_local_name_lbl.text = "%s%s" % [my_name, team_suffix]
+		ThemeManager.style_comic_label(_local_name_lbl, 15, Color("#FFE066"), 5)
 	else:
-		_local_name_lbl.text = "%s%s (%d CARDS)" % [my_name.to_upper(), team_suffix, my_hand.size()]
-		ThemeManager.style_comic_label(_local_name_lbl, 13, ThemeManager.INK_DARK, 0)
+		_local_name_lbl.text = "%s%s (%d)" % [my_name, team_suffix, my_hand.size()]
+		ThemeManager.style_comic_label(_local_name_lbl, 14, Color.WHITE, 5)
 
 	_uno_starburst_btn.set_active(bool(state.get("can_call_uno", false)))
 
@@ -1497,6 +1538,7 @@ func _render_opponent_seats(opponents: Array, catchable_map: Dictionary) -> void
 	clear_children(_seat_left_box)
 	clear_children(_seat_top_box)
 	clear_children(_seat_right_box)
+	_avatar_by_pid.clear()
 
 	var left_list: Array = []
 	var top_list: Array = []
@@ -1541,6 +1583,7 @@ func _render_opponent_seats(opponents: Array, catchable_map: Dictionary) -> void
 
 
 func _build_opponent_seat(p: Dictionary, side: String, is_catchable: bool) -> Control:
+	var pid := int(p.get("pid", 0))
 	var pname := str(p.get("name", "Player"))
 	var cnt := int(p.get("card_count", 0))
 	var is_turn := bool(p.get("is_turn", false))
@@ -1560,91 +1603,50 @@ func _build_opponent_seat(p: Dictionary, side: String, is_catchable: bool) -> Co
 		"is_turn": is_turn,
 		"danger_alert": is_catchable,
 		"eliminated": elim,
+		"square_tile": true,
 		"card_count": 0 if elim else cnt,
-		"diameter": 46.0 if not compact else 38.0,
+		"diameter": 68.0 if not compact else 54.0,
 	})
+	var rem_skip := int(_skip_flash_until_by_pid.get(pid, 0)) - Time.get_ticks_msec()
+	if rem_skip > 0:
+		av.skip_flash = float(rem_skip) / 1000.0
+	_avatar_by_pid[pid] = av
 
 	var team_tag := (" [%s]" % team_str) if not team_str.is_empty() else ""
 	var fan := _build_opponent_card_fan(0 if elim else cnt, side)
 
-	# TOP SEAT: Horizontal pill sitting directly on the top wooden rail (matching seated POV!)
-	if side == "top":
-		var v := VBoxContainer.new()
-		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		v.alignment = BoxContainer.ALIGNMENT_CENTER
-		v.add_theme_constant_override("separation", 3)
-
-		var rail_pill := PanelContainer.new()
-		rail_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var rp_bg := ThemeManager.BTN_RED if is_catchable else (ThemeManager.BTN_YELLOW if is_turn else ThemeManager.CREAM_CARD)
-		var rp_sb := ThemeManager.make_button_box(rp_bg, ThemeManager.BTN_YELLOW if is_catchable else ThemeManager.INK_DARK, 22, 3, 3)
-		rp_sb.content_margin_left = 6
-		rp_sb.content_margin_right = 14
-		rp_sb.content_margin_top = 2
-		rp_sb.content_margin_bottom = 4
-		rail_pill.add_theme_stylebox_override("panel", rp_sb)
-		v.add_child(rail_pill)
-
-		var rp_row := HBoxContainer.new()
-		rp_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		rp_row.alignment = BoxContainer.ALIGNMENT_CENTER
-		rp_row.add_theme_constant_override("separation", 8)
-		rail_pill.add_child(rp_row)
-		rp_row.add_child(av)
-
-		var nlbl_t := Label.new()
-		nlbl_t.text = "%s%s%s" % [pname.to_upper(), team_tag, " (OUT)" if elim else ""]
-		ThemeManager.style_comic_label(nlbl_t, 13, Color("#FFE066") if is_catchable else ThemeManager.INK_DARK, 3 if is_catchable else 0)
-		rp_row.add_child(nlbl_t)
-
-		if is_catchable:
-			rp_row.add_child(ThemeManager.make_badge("FORGOT UNO!", ThemeManager.BTN_YELLOW, ThemeManager.INK_DARK))
-		elif not elim and cnt == 1 and uno_safe:
-			rp_row.add_child(ThemeManager.make_badge("UNO!!", ThemeManager.BTN_RED, Color("#FFE066")))
-
-		v.add_child(fan)
-		return v
-
-	# LEFT & RIGHT SEATS: Straddling the angled side wooden rails
-	var badge_col := VBoxContainer.new()
-	badge_col.alignment = BoxContainer.ALIGNMENT_CENTER
-	badge_col.add_theme_constant_override("separation", 3)
+	var avatar_col := VBoxContainer.new()
+	avatar_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	avatar_col.alignment = BoxContainer.ALIGNMENT_CENTER
+	avatar_col.add_theme_constant_override("separation", 2)
 
 	if is_catchable:
-		badge_col.add_child(ThemeManager.make_badge("FORGOT UNO!", ThemeManager.BTN_RED, Color("#FFE066")))
+		avatar_col.add_child(ThemeManager.make_badge("FORGOT UNO!", ThemeManager.BTN_RED, Color("#FFE066")))
 	elif not elim and cnt == 1 and uno_safe:
-		badge_col.add_child(ThemeManager.make_badge("UNO!!", ThemeManager.BTN_RED, Color("#FFE066")))
+		avatar_col.add_child(ThemeManager.make_badge("UNO!!", ThemeManager.BTN_RED, Color("#FFE066")))
 
 	var av_wrap := CenterContainer.new()
 	av_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	av_wrap.add_child(av)
-	badge_col.add_child(av_wrap)
-
-	var name_pill := PanelContainer.new()
-	name_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var np_bg := ThemeManager.BTN_YELLOW if is_turn else (Color("#CFD8E3") if elim else ThemeManager.CREAM_CARD)
-	var np_sb := ThemeManager.make_panel_box(np_bg, ThemeManager.INK_DARK, 11, 2, 2)
-	np_sb.content_margin_left = 8
-	np_sb.content_margin_right = 8
-	name_pill.add_theme_stylebox_override("panel", np_sb)
-	badge_col.add_child(name_pill)
+	avatar_col.add_child(av_wrap)
 
 	var nlbl := Label.new()
-	nlbl.text = "%s%s%s" % [pname.to_upper(), team_tag, " (OUT)" if elim else ""]
+	nlbl.text = "%s%s%s" % [pname, team_tag, " (OUT)" if elim else ""]
 	nlbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	ThemeManager.style_comic_label(nlbl, 12, ThemeManager.INK_DARK, 0)
-	name_pill.add_child(nlbl)
+	ThemeManager.style_comic_label(nlbl, 14, Color("#FFE066") if is_turn else Color.WHITE, 5)
+	avatar_col.add_child(nlbl)
 
+	# TOP SEAT: Square avatar + card fan directly beside it on the upper island rim (matching Ezra in reference!)
 	var h := HBoxContainer.new()
 	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	h.alignment = BoxContainer.ALIGNMENT_CENTER
-	h.add_theme_constant_override("separation", 6)
-	if side == "left":
-		h.add_child(badge_col)
+	h.add_theme_constant_override("separation", 8)
+	if side == "right":
 		h.add_child(fan)
+		h.add_child(avatar_col)
 	else:
+		h.add_child(avatar_col)
 		h.add_child(fan)
-		h.add_child(badge_col)
 	return h
 
 
@@ -1719,19 +1721,20 @@ func _layout_local_hand_fan() -> void:
 	if stage_h < 70.0:
 		stage_h = 215.0
 
-	# Large close-up foreground cards seated right at the bottom edge (first-person POV!)
-	var cw := 102.0
-	var ch := 146.0
+	# Giant close-up foreground cards seated right at the bottom edge (matching reference!)
+	# Playable cards clearly pop UP higher than unplayable cards for instant scannability!
+	var cw := 104.0
+	var ch := 148.0
 	if n > 10:
-		cw = 86.0
-		ch = 124.0
+		cw = 88.0
+		ch = 126.0
 
 	var max_span := stage_w - cw - 12.0
-	var step := minf(cw * 0.74, max_span / maxf(1.0, float(n - 1))) if n > 1 else 0.0
+	var step := minf(cw * 0.72, max_span / maxf(1.0, float(n - 1))) if n > 1 else 0.0
 	var total_w := cw + step * float(n - 1)
 	var start_x := (stage_w - total_w) * 0.5
 	var mid := float(n - 1) * 0.5
-	var base_y := maxf(24.0, stage_h - ch + 6.0)
+	var base_y := maxf(30.0, stage_h - ch + 18.0)
 
 	for i in range(n):
 		var cv := cards[i] as UnoCardView
@@ -1739,17 +1742,17 @@ func _layout_local_hand_fan() -> void:
 			continue
 		var norm := (float(i) - mid) / maxf(1.0, mid) if n > 1 else 0.0
 		var playable := bool(cv.card_data.get("playable", false))
-		var arc_drop := norm * norm * 16.0
-		var lift := -18.0 if playable else 0.0
+		var arc_drop := norm * norm * 14.0
+		var lift := -34.0 if playable else 4.0
 		cv.custom_minimum_size = Vector2(cw, ch)
 		cv.size = Vector2(cw, ch)
 		cv.pivot_offset = Vector2(cw * 0.5, ch * 0.65)
 		cv.position = Vector2(start_x + float(i) * step, base_y + arc_drop + lift)
-		cv.rotation_degrees = norm * minf(13.0, float(n) * 2.1)
+		cv.rotation_degrees = norm * minf(11.0, float(n) * 1.8)
 		cv.z_index = i + (20 if playable else 0)
 
 
-# --- In-Game Emotes & Juicy Card/Action Animations ---
+# --- In-Game Emotes & Juicy Seat-Targeted Action Animations + SFX ---
 
 func _on_pick_emote(emoji: String) -> void:
 	_emote_tray.visible = false
@@ -1767,6 +1770,8 @@ func _on_emote_received(sender_id: int, emote_id: String) -> void:
 		return
 	if not is_inside_tree() or _fx_layer == null:
 		return
+	if AudioManager != null:
+		AudioManager.play("emote")
 	var anchor_pos := _get_seat_anchor_pos(sender_id)
 	var bubble := PanelContainer.new()
 	bubble.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1802,13 +1807,13 @@ func _get_seat_anchor_pos(pid: int) -> Vector2:
 	var side := str(_seat_side_by_pid.get(pid, "top"))
 	match side:
 		"bottom":
-			return Vector2(sz.x * 0.5, sz.y * 0.84)
+			return Vector2(sz.x * 0.16, sz.y * 0.84)
 		"left":
-			return Vector2(sz.x * 0.13, sz.y * 0.42)
+			return Vector2(sz.x * 0.11, sz.y * 0.43)
 		"right":
-			return Vector2(sz.x * 0.87, sz.y * 0.42)
+			return Vector2(sz.x * 0.89, sz.y * 0.43)
 		_:
-			return Vector2(sz.x * 0.5, sz.y * 0.14)
+			return Vector2(sz.x * 0.44, sz.y * 0.14)
 
 
 func _play_event_animation(ev: Dictionary) -> void:
@@ -1817,11 +1822,14 @@ func _play_event_animation(ev: Dictionary) -> void:
 	var sz := size
 	if sz.x < 100.0 or sz.y < 100.0:
 		sz = Vector2(1024.0, 576.0)
-	var center_pos := Vector2(sz.x * 0.48, sz.y * 0.43)
-	var deck_pos := Vector2(56.0, sz.y - 84.0)
+	var center_pos := Vector2(sz.x * 0.49, sz.y * 0.46)
+	var deck_pos := Vector2(148.0, 118.0)
 	var ev_type := str(ev.get("type", ""))
 	var actor_pid := int(ev.get("actor_pid", 1))
 	var actor_pos := _get_seat_anchor_pos(actor_pid)
+	var victim_pid := int(ev.get("victim_pid", 0))
+	var victim_name := str(ev.get("victim_name", "")).to_upper()
+	var victim_pos := _get_seat_anchor_pos(victim_pid) if victim_pid != 0 else center_pos
 
 	match ev_type:
 		"play_card":
@@ -1829,41 +1837,90 @@ func _play_event_animation(ev: Dictionary) -> void:
 			var val := str(ev.get("value", ""))
 			var col_name := str(ev.get("color", "Red"))
 			var col := Color(str(COLOR_HEX.get(col_name, "#EF3030")))
-			_animate_flying_card(actor_pos, center_pos, card, false)
+			var throw_from := Vector2(sz.x * 0.52, sz.y * 0.86) if actor_pid == local_peer_id else actor_pos
+			_animate_flying_card(throw_from, center_pos, card, false, 0.0)
 			_animate_center_pop()
+			if AudioManager != null:
+				AudioManager.play("whoosh")
 			if PlayerSettings != null and actor_pid == local_peer_id:
 				PlayerSettings.vibrate(22)
+
 			if bool(ev.get("jump_in", false)):
+				_spawn_shockwave(center_pos, Color("#FFE066"), false)
 				_spawn_comic_burst("⚡ JUMP-IN!", Color("#FFE066"), center_pos)
 				_micro_shake()
 			elif val == "REVERSE":
-				_spawn_comic_burst("⇄ REVERSE!", Color("#4DABF7"), center_pos)
+				if AudioManager != null:
+					AudioManager.play("reverse_spin")
+				if _center_fx != null:
+					_center_fx.boost_reverse()
+				_spawn_shockwave(center_pos, col, false)
+				_spawn_comic_burst("⇄ REVERSED!", Color("#4DABF7"), center_pos - Vector2(0, 48))
 			elif val == "SKIP":
-				_spawn_comic_burst("⊘ SKIPPED!", Color("#FF941A"), center_pos)
+				if AudioManager != null:
+					AudioManager.play("skip_slam")
+				_skip_flash_until_by_pid[victim_pid] = Time.get_ticks_msec() + 1350
+				if _avatar_by_pid.has(victim_pid) and is_instance_valid(_avatar_by_pid[victim_pid]):
+					(_avatar_by_pid[victim_pid] as CartoonAvatar).trigger_skip_flash()
+				_spawn_shockwave(victim_pos, Color("#FF3B3B"), false)
+				var skip_txt := "🚫 %s SKIPPED!" % victim_name if not victim_name.is_empty() else "🚫 SKIPPED!"
+				_spawn_comic_burst(skip_txt, Color("#FF4D4F"), victim_pos.lerp(center_pos, 0.35))
 				_micro_shake()
 			elif val == "SKIP_ALL":
-				_spawn_comic_burst("⚡ SKIP EVERYONE!", Color("#FFE066"), center_pos)
+				if AudioManager != null:
+					AudioManager.play("skip_slam")
+				var until_ms := Time.get_ticks_msec() + 1350
+				for pid_key in _avatar_by_pid:
+					if int(pid_key) != actor_pid and is_instance_valid(_avatar_by_pid[pid_key]):
+						_skip_flash_until_by_pid[int(pid_key)] = until_ms
+						(_avatar_by_pid[pid_key] as CartoonAvatar).trigger_skip_flash()
+				_spawn_shockwave(center_pos, Color("#FFE066"), false)
+				_spawn_comic_burst("⚡ SKIP EVERYONE!", Color("#FFE066"), center_pos - Vector2(0, 44))
 				_micro_shake()
 			elif DRAW_VALUES.has(val):
-				_spawn_comic_burst("🔥 +%d!" % int(DRAW_VALUES[val]), Color("#FFE066"), center_pos)
+				var dv := int(DRAW_VALUES[val])
+				var is_wild_blast := (dv >= 4)
+				if AudioManager != null:
+					AudioManager.play("blast" if is_wild_blast else "skip_slam")
+				_spawn_shockwave(center_pos, col, is_wild_blast)
+				var burst_txt := ("🌈 WILD +%d!!" % dv) if is_wild_blast else ("💥 +%d HIT!" % dv)
+				_spawn_comic_burst(burst_txt, Color("#FFE066"), victim_pos.lerp(center_pos, 0.45))
+				if victim_pid != 0:
+					var volley := mini(dv, 4)
+					for vi in range(volley):
+						_animate_flying_card(deck_pos, victim_pos, {}, true, 0.11 * float(vi))
 				_micro_shake()
+			elif val == "WILD":
+				_spawn_shockwave(center_pos, col, true)
+				_spawn_comic_burst("🌈 %s!" % col_name.to_upper(), col, center_pos - Vector2(0, 48))
 			elif val == "DISCARD_ALL":
+				_spawn_shockwave(center_pos, col, false)
 				_spawn_comic_burst("✦ DUMP ALL!", col, center_pos)
 				_micro_shake()
 			elif bool(ev.get("seven_zero", false)):
+				if AudioManager != null:
+					AudioManager.play("reverse_spin")
+				_spawn_shockwave(center_pos, Color("#51CF66"), false)
 				_spawn_comic_burst("🌀 HAND ROTATE!" if val == "0" else "🔀 7-SWAP!", Color("#51CF66"), center_pos)
 				_micro_shake()
 
 		"draw_card":
-			_animate_flying_card(deck_pos, actor_pos, {}, true)
 			var cnt := int(ev.get("count", 1))
+			var draw_to := Vector2(sz.x * 0.52, sz.y * 0.86) if actor_pid == local_peer_id else actor_pos
+			var volley := clampi(cnt, 1, 4)
+			for vi in range(volley):
+				_animate_flying_card(deck_pos, draw_to, {}, true, 0.09 * float(vi))
+			if AudioManager != null:
+				AudioManager.play("whoosh")
 			if bool(ev.get("penalty", false)):
-				_spawn_comic_burst("💥 +%d CARDS!" % cnt, Color("#FF6B6B"), actor_pos)
+				_spawn_shockwave(actor_pos, Color("#FF6B6B"), false)
+				_spawn_comic_burst("💥 +%d CARDS!" % cnt, Color("#FF6B6B"), actor_pos.lerp(center_pos, 0.35))
 				_micro_shake()
 
 		"call_uno":
 			var aname := str(ev.get("actor_name", "PLAYER")).to_upper()
-			_spawn_comic_burst("🔥 %s: UNO!!" % aname, Color("#FFE066"), center_pos)
+			_spawn_shockwave(actor_pos, Color("#FFD43B"), false)
+			_spawn_comic_burst("🔥 %s: UNO!!" % aname, Color("#FFE066"), center_pos - Vector2(0, 40))
 			if PlayerSettings != null:
 				PlayerSettings.vibrate(32)
 
@@ -1871,18 +1928,22 @@ func _play_event_animation(ev: Dictionary) -> void:
 			var tpid := int(ev.get("target_pid", actor_pid))
 			var tname := str(ev.get("target_name", "PLAYER")).to_upper()
 			var tpos := _get_seat_anchor_pos(tpid)
-			_animate_flying_card(deck_pos, tpos, {}, true)
-			_spawn_comic_burst("🚨 CAUGHT %s! +2!" % tname, Color("#FF6B6B"), center_pos)
+			if AudioManager != null:
+				AudioManager.play("catch_alarm")
+			_spawn_shockwave(tpos, Color("#FF2A4B"), false)
+			_animate_flying_card(deck_pos, tpos, {}, true, 0.0)
+			_animate_flying_card(deck_pos, tpos, {}, true, 0.14)
+			_spawn_comic_burst("🚨 CAUGHT %s! +2!" % tname, Color("#FF4D4F"), tpos.lerp(center_pos, 0.4))
 			_micro_shake()
 			if PlayerSettings != null:
 				PlayerSettings.vibrate(45)
 
 
-func _animate_flying_card(from_pos: Vector2, to_pos: Vector2, card: Dictionary, face_down: bool) -> void:
+func _animate_flying_card(from_pos: Vector2, to_pos: Vector2, card: Dictionary, face_down: bool, delay: float = 0.0) -> void:
 	var fly := UnoCardView.new()
 	fly.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if face_down:
-		fly.configure({"mini_back": true, "min_size": Vector2(72, 102)})
+		fly.configure({"mini_back": true, "min_size": Vector2(68, 96)})
 	else:
 		var cfg := card.duplicate(true)
 		cfg["playable"] = false
@@ -1892,16 +1953,56 @@ func _animate_flying_card(from_pos: Vector2, to_pos: Vector2, card: Dictionary, 
 	fly.size = fly.custom_minimum_size
 	fly.pivot_offset = fly.size * 0.5
 	fly.position = from_pos - fly.pivot_offset
-	fly.rotation_degrees = -18.0
-	fly.scale = Vector2(1.08, 1.08)
+	fly.rotation_degrees = -24.0
+	fly.scale = Vector2(1.06, 1.06)
+	fly.visible = delay <= 0.0
 	_fx_layer.add_child(fly)
 
-	var tw := fly.create_tween().set_parallel(true)
-	tw.tween_property(fly, "position", to_pos - fly.pivot_offset, 0.30).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	tw.tween_property(fly, "rotation_degrees", 6.0, 0.30).set_trans(Tween.TRANS_SINE)
-	tw.tween_property(fly, "scale", Vector2(0.95, 0.95), 0.30)
-	tw.chain().tween_property(fly, "modulate:a", 0.0, 0.08)
-	tw.chain().tween_callback(fly.queue_free)
+	var mid_pos := from_pos.lerp(to_pos, 0.5) + Vector2(0, -64.0) - fly.pivot_offset
+	var end_pos := to_pos - fly.pivot_offset
+	var tw := fly.create_tween()
+	if delay > 0.0:
+		tw.tween_interval(delay)
+		tw.tween_callback(func():
+			fly.visible = true
+			if AudioManager != null:
+				AudioManager.play("whoosh")
+		)
+	tw.tween_property(fly, "position", mid_pos, 0.16).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(fly, "rotation_degrees", -4.0, 0.16)
+	tw.parallel().tween_property(fly, "scale", Vector2(1.14, 1.14), 0.16)
+	tw.tween_property(fly, "position", end_pos, 0.18).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+	tw.parallel().tween_property(fly, "rotation_degrees", 8.0, 0.18)
+	tw.parallel().tween_property(fly, "scale", Vector2(0.95, 0.95), 0.18)
+	tw.tween_property(fly, "modulate:a", 0.0, 0.08)
+	tw.tween_callback(fly.queue_free)
+
+
+func _spawn_shockwave(pos: Vector2, col: Color, rainbow: bool) -> void:
+	var colors := [Color("#FF4B4B"), Color("#FFD43B"), Color("#43C84B"), Color("#2BA4F8")] if rainbow else [col]
+	for idx in range(colors.size()):
+		var ring := Panel.new()
+		ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color.TRANSPARENT
+		sb.border_color = colors[idx]
+		sb.set_border_width_all(8)
+		sb.set_corner_radius_all(80)
+		ring.add_theme_stylebox_override("panel", sb)
+		ring.size = Vector2(72, 72)
+		ring.pivot_offset = Vector2(36, 36)
+		ring.position = pos - Vector2(36, 36)
+		ring.scale = Vector2(0.5, 0.5)
+		_fx_layer.add_child(ring)
+
+		var target_scale := 4.4 - float(idx) * 0.55
+		var tw := ring.create_tween()
+		if idx > 0:
+			tw.tween_interval(0.05 * float(idx))
+		tw.set_parallel(true)
+		tw.tween_property(ring, "scale", Vector2(target_scale, target_scale), 0.55).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		tw.tween_property(ring, "modulate:a", 0.0, 0.55).set_trans(Tween.TRANS_SINE)
+		tw.chain().tween_callback(ring.queue_free)
 
 
 func _animate_center_pop() -> void:
@@ -1909,8 +2010,8 @@ func _animate_center_pop() -> void:
 		return
 	_discard_stage.pivot_offset = _discard_stage.size * 0.5
 	var tw := _discard_stage.create_tween()
-	tw.tween_property(_discard_stage, "scale", Vector2(1.14, 1.14), 0.09).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tw.tween_property(_discard_stage, "scale", Vector2.ONE, 0.14).set_trans(Tween.TRANS_SINE)
+	tw.tween_property(_discard_stage, "scale", Vector2(1.18, 1.18), 0.10).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(_discard_stage, "scale", Vector2.ONE, 0.15).set_trans(Tween.TRANS_SINE)
 
 
 func _spawn_comic_burst(text: String, color: Color, pos: Vector2) -> void:
@@ -1918,20 +2019,20 @@ func _spawn_comic_burst(text: String, color: Color, pos: Vector2) -> void:
 	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	lbl.text = text
 	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	ThemeManager.style_comic_label(lbl, 28, color, 8)
-	lbl.position = pos - Vector2(180, 26)
-	lbl.size = Vector2(360, 52)
-	lbl.pivot_offset = Vector2(180, 26)
+	ThemeManager.style_comic_label(lbl, 30, color, 9)
+	lbl.position = pos - Vector2(190, 28)
+	lbl.size = Vector2(380, 56)
+	lbl.pivot_offset = Vector2(190, 28)
 	lbl.rotation_degrees = -5.0
-	lbl.scale = Vector2(0.25, 0.25)
+	lbl.scale = Vector2(0.22, 0.22)
 	_fx_layer.add_child(lbl)
 
 	var tw := lbl.create_tween()
-	tw.tween_property(lbl, "scale", Vector2(1.16, 1.16), 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(lbl, "scale", Vector2(1.20, 1.20), 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	tw.tween_property(lbl, "scale", Vector2.ONE, 0.10)
-	tw.tween_interval(0.55)
-	tw.parallel().tween_property(lbl, "position:y", lbl.position.y - 34.0, 0.32)
-	tw.parallel().tween_property(lbl, "modulate:a", 0.0, 0.32)
+	tw.tween_interval(0.62)
+	tw.parallel().tween_property(lbl, "position:y", lbl.position.y - 38.0, 0.34)
+	tw.parallel().tween_property(lbl, "modulate:a", 0.0, 0.34)
 	tw.tween_callback(lbl.queue_free)
 
 
@@ -1939,9 +2040,9 @@ func _micro_shake() -> void:
 	if _table_bg == null:
 		return
 	var tw := _table_bg.create_tween()
-	tw.tween_property(_table_bg, "position", Vector2(-5, 3), 0.04)
-	tw.tween_property(_table_bg, "position", Vector2(5, -3), 0.04)
-	tw.tween_property(_table_bg, "position", Vector2(-3, -2), 0.04)
+	tw.tween_property(_table_bg, "position", Vector2(-6, 4), 0.04)
+	tw.tween_property(_table_bg, "position", Vector2(6, -4), 0.04)
+	tw.tween_property(_table_bg, "position", Vector2(-4, -2), 0.04)
 	tw.tween_property(_table_bg, "position", Vector2.ZERO, 0.04)
 
 

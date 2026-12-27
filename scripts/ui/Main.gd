@@ -1,6 +1,7 @@
 extends Control
 ## Root scene router managing smooth cartoony transitions between HomeScreen, LobbyScreen, and GameShell.
 
+const SplashScene := preload("res://scenes/SplashScreen.tscn")
 const HomeScene := preload("res://scenes/HomeScreen.tscn")
 const LobbyScene := preload("res://scenes/LobbyScreen.tscn")
 const GameShellScene := preload("res://scenes/GameShell.tscn")
@@ -13,7 +14,7 @@ func _ready() -> void:
 	NetworkManager.game_started.connect(_on_game_started)
 	NetworkManager.game_ended_to_lobby.connect(_show_lobby)
 	NetworkManager.disconnected.connect(_on_disconnected)
-	_show_home()
+	_show_splash()
 
 
 func _swap_screen(scene: PackedScene) -> Control:
@@ -32,6 +33,11 @@ func _swap_screen(scene: PackedScene) -> Control:
 	tw.tween_property(next, "modulate:a", 1.0, 0.20).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	tw.tween_property(next, "scale", Vector2.ONE, 0.24).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	return next
+
+
+func _show_splash() -> void:
+	var splash := _swap_screen(SplashScene)
+	splash.splash_finished.connect(_show_home)
 
 
 func _show_home() -> void:

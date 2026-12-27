@@ -236,9 +236,9 @@ func _build_ui() -> void:
 	left_col.add_theme_constant_override("separation", 6)
 	body.add_child(left_col)
 
-	# Dynamic Tilted Cartoon Title
+	# Dynamic Tilted Cartoon Title + Red Glossy PARTY! Ribbon
 	var logo_box := Control.new()
-	logo_box.custom_minimum_size = Vector2(390, 144)
+	logo_box.custom_minimum_size = Vector2(390, 148)
 	logo_box.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	left_col.add_child(logo_box)
 
@@ -246,21 +246,26 @@ func _build_ui() -> void:
 	uno_lbl.text = "UNO!"
 	uno_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	uno_lbl.position = Vector2(15, 0)
-	uno_lbl.size = Vector2(360, 88)
-	uno_lbl.pivot_offset = Vector2(180, 44)
+	uno_lbl.size = Vector2(360, 90)
+	uno_lbl.pivot_offset = Vector2(180, 45)
 	uno_lbl.rotation_degrees = -6.0
-	ThemeManager.style_comic_label(uno_lbl, 72, Color("#FFD93B"), 12)
+	ThemeManager.style_comic_label(uno_lbl, 76, Color("#FFD93B"), 14)
 	logo_box.add_child(uno_lbl)
 
+	var party_pill := PanelContainer.new()
+	party_pill.position = Vector2(96, 84)
+	party_pill.size = Vector2(204, 48)
+	party_pill.pivot_offset = Vector2(102, 24)
+	party_pill.rotation_degrees = -4.5
+	party_pill.add_theme_stylebox_override("panel", ThemeManager.make_button_box(ThemeManager.BTN_RED, ThemeManager.INK_DARK, 22, 4, 5))
+	logo_box.add_child(party_pill)
+
 	var party_lbl := Label.new()
-	party_lbl.text = "PARTY"
+	party_lbl.text = "PARTY!"
 	party_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	party_lbl.position = Vector2(20, 72)
-	party_lbl.size = Vector2(350, 70)
-	party_lbl.pivot_offset = Vector2(175, 35)
-	party_lbl.rotation_degrees = -4.5
-	ThemeManager.style_comic_label(party_lbl, 54, Color("#FF7B2C"), 11)
-	logo_box.add_child(party_lbl)
+	party_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	ThemeManager.style_comic_label(party_lbl, 28, Color.WHITE, 6)
+	party_pill.add_child(party_lbl)
 
 	# Interactive Animated Hero Card Fan
 	var fan_stage := Control.new()
@@ -318,12 +323,16 @@ func _build_ui() -> void:
 
 	var card_panel := PanelContainer.new()
 	card_panel.custom_minimum_size = Vector2(450, 0)
-	card_panel.add_theme_stylebox_override("panel", ThemeManager.make_cartoon_panel(ThemeManager.CREAM_CARD, ThemeManager.INK_DARK, 22, 4, 16, 6))
+	card_panel.add_theme_stylebox_override("panel", ThemeManager.make_cartoon_panel(ThemeManager.CREAM_CARD, ThemeManager.INK_DARK, 24, 5, 16, 7))
 	right_wrap.add_child(card_panel)
 
 	var card_v := VBoxContainer.new()
-	card_v.add_theme_constant_override("separation", 10)
+	card_v.add_theme_constant_override("separation", 9)
 	card_panel.add_child(card_v)
+
+	var pick_hdr := CenterContainer.new()
+	card_v.add_child(pick_hdr)
+	pick_hdr.add_child(ThemeManager.make_pill_header("🎉 PICK & PLAY!", ThemeManager.BTN_RED))
 
 	_preset_grid = GridContainer.new()
 	_preset_grid.columns = 2
@@ -337,25 +346,25 @@ func _build_ui() -> void:
 	card_v.add_child(sep)
 
 	var host_btn := Button.new()
-	host_btn.text = "HOST LAN PARTY"
-	host_btn.custom_minimum_size.y = 50
-	host_btn.add_theme_font_size_override("font_size", 19)
+	host_btn.text = "🏝️ HOST LAN PARTY"
+	host_btn.custom_minimum_size.y = 48
+	host_btn.add_theme_font_size_override("font_size", 18)
 	ThemeManager.style_accent_button(host_btn, ThemeManager.BTN_GREEN, Color.WHITE)
 	host_btn.pressed.connect(_on_host_pressed)
 	card_v.add_child(host_btn)
 
 	_join_btn = Button.new()
-	_join_btn.text = "JOIN NEARBY ROOM  (SCANNING...)"
-	_join_btn.custom_minimum_size.y = 50
-	_join_btn.add_theme_font_size_override("font_size", 17)
+	_join_btn.text = "📡 JOIN NEARBY ROOM  (SCANNING...)"
+	_join_btn.custom_minimum_size.y = 48
+	_join_btn.add_theme_font_size_override("font_size", 16)
 	ThemeManager.style_accent_button(_join_btn, ThemeManager.BTN_BLUE, Color.WHITE)
 	_join_btn.pressed.connect(func(): _rooms_modal.visible = true)
 	card_v.add_child(_join_btn)
 
 	var solo_btn := Button.new()
-	solo_btn.text = "QUICK PLAY VS 3 BOTS"
-	solo_btn.custom_minimum_size.y = 50
-	solo_btn.add_theme_font_size_override("font_size", 19)
+	solo_btn.text = "🤖 QUICK PLAY VS 3 BOTS"
+	solo_btn.custom_minimum_size.y = 48
+	solo_btn.add_theme_font_size_override("font_size", 18)
 	ThemeManager.style_accent_button(solo_btn, ThemeManager.BTN_ORANGE, Color.WHITE)
 	solo_btn.pressed.connect(_on_quick_solo_pressed)
 	card_v.add_child(solo_btn)

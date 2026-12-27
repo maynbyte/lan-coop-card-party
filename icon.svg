@@ -1,32 +1,95 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#1A1F36"/>
-      <stop offset="100%" stop-color="#0E1222"/>
+    <radialGradient id="skyBg" cx="50%" cy="44%" r="65%">
+      <stop offset="0%" stop-color="#5CE1FF"/>
+      <stop offset="55%" stop-color="#19A5F5"/>
+      <stop offset="100%" stop-color="#0A5EC2"/>
+    </radialGradient>
+    <linearGradient id="redCard" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FF5A5F"/>
+      <stop offset="100%" stop-color="#D91E2A"/>
     </linearGradient>
-    <linearGradient id="card1" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#FF6B6B"/>
-      <stop offset="100%" stop-color="#C92A2A"/>
+    <linearGradient id="blueCard" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#48B8FF"/>
+      <stop offset="100%" stop-color="#1268D8"/>
     </linearGradient>
-    <linearGradient id="card2" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#4DABF7"/>
-      <stop offset="100%" stop-color="#1971C2"/>
+    <linearGradient id="greenCard" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#69E048"/>
+      <stop offset="100%" stop-color="#22992E"/>
     </linearGradient>
-    <linearGradient id="card3" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#FFD43B"/>
-      <stop offset="100%" stop-color="#F08C00"/>
+    <linearGradient id="yellowCard" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFE44D"/>
+      <stop offset="100%" stop-color="#F59F00"/>
+    </linearGradient>
+    <linearGradient id="unoGold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFF59D"/>
+      <stop offset="48%" stop-color="#FFD43B"/>
+      <stop offset="100%" stop-color="#F76707"/>
     </linearGradient>
   </defs>
-  <rect width="512" height="512" rx="96" fill="url(#bg)"/>
-  <g transform="rotate(-14 256 270)">
-    <rect x="112" y="132" width="160" height="228" rx="22" fill="url(#card1)" stroke="#FFFFFF" stroke-width="6"/>
+
+  <!-- Vibrant Sunny Sky Radial Backdrop + Sunburst Rays -->
+  <rect width="512" height="512" rx="92" fill="url(#skyBg)"/>
+  <g opacity="0.22" fill="#FFFFFF">
+    <polygon points="256,256 170,0 245,0"/>
+    <polygon points="256,256 355,0 440,0"/>
+    <polygon points="256,256 512,95 512,185"/>
+    <polygon points="256,256 512,315 512,410"/>
+    <polygon points="256,256 375,512 285,512"/>
+    <polygon points="256,256 155,512 70,512"/>
+    <polygon points="256,256 0,400 0,305"/>
+    <polygon points="256,256 0,170 0,85"/>
   </g>
-  <g transform="rotate(14 256 270)">
-    <rect x="240" y="132" width="160" height="228" rx="22" fill="url(#card2)" stroke="#FFFFFF" stroke-width="6"/>
+  <circle cx="256" cy="288" r="194" fill="#7CE83A" opacity="0.30"/>
+  <rect x="14" y="14" width="484" height="484" rx="82" fill="none" stroke="#FFFFFF" stroke-opacity="0.42" stroke-width="10"/>
+
+  <!-- Fanned 4-Color Cartoony UNO Cards -->
+  <!-- Blue Card (Far Left) -->
+  <g transform="translate(154 228) rotate(-28)">
+    <rect x="-66" y="-96" width="132" height="192" rx="22" fill="#FFFFFF" stroke="#16213E" stroke-width="11"/>
+    <rect x="-54" y="-84" width="108" height="168" rx="14" fill="url(#blueCard)"/>
+    <ellipse cx="0" cy="0" rx="44" ry="64" transform="rotate(24)" fill="#FFFFFF" opacity="0.92"/>
+    <text x="0" y="20" text-anchor="middle" font-family="Arial Black, Impact, sans-serif" font-weight="900" font-size="60" fill="#1268D8" stroke="#16213E" stroke-width="4">+2</text>
   </g>
-  <rect x="176" y="118" width="160" height="228" rx="22" fill="url(#card3)" stroke="#FFFFFF" stroke-width="7"/>
-  <path d="M256 178 L272 220 L316 220 L280 246 L294 288 L256 262 L218 288 L232 246 L196 220 L240 220 Z" fill="#1A1F36"/>
-  <path d="M180 412 Q256 364 332 412" fill="none" stroke="#51CF66" stroke-width="14" stroke-linecap="round"/>
-  <path d="M210 440 Q256 408 302 440" fill="none" stroke="#51CF66" stroke-width="14" stroke-linecap="round"/>
-  <circle cx="256" cy="462" r="10" fill="#51CF66"/>
+  <!-- Green Card (Far Right) -->
+  <g transform="translate(360 228) rotate(28)">
+    <rect x="-66" y="-96" width="132" height="192" rx="22" fill="#FFFFFF" stroke="#16213E" stroke-width="11"/>
+    <rect x="-54" y="-84" width="108" height="168" rx="14" fill="url(#greenCard)"/>
+    <ellipse cx="0" cy="0" rx="44" ry="64" transform="rotate(24)" fill="#FFFFFF" opacity="0.92"/>
+    <text x="0" y="20" text-anchor="middle" font-family="Arial Black, Impact, sans-serif" font-weight="900" font-size="62" fill="#22992E" stroke="#16213E" stroke-width="4">⇄</text>
+  </g>
+  <!-- Yellow Card (Mid Right) -->
+  <g transform="translate(302 200) rotate(11)">
+    <rect x="-70" y="-102" width="140" height="204" rx="24" fill="#FFFFFF" stroke="#16213E" stroke-width="12"/>
+    <rect x="-58" y="-90" width="116" height="180" rx="15" fill="url(#yellowCard)"/>
+    <ellipse cx="0" cy="0" rx="48" ry="68" transform="rotate(24)" fill="#FFFFFF" opacity="0.94"/>
+    <text x="0" y="24" text-anchor="middle" font-family="Arial Black, Impact, sans-serif" font-weight="900" font-size="78" fill="#F08C00" stroke="#16213E" stroke-width="5">7</text>
+  </g>
+  <!-- Red Card (Hero Front) -->
+  <g transform="translate(216 204) rotate(-10)">
+    <rect x="-74" y="-108" width="148" height="216" rx="24" fill="#FFFFFF" stroke="#16213E" stroke-width="12"/>
+    <rect x="-60" y="-94" width="120" height="188" rx="16" fill="url(#redCard)"/>
+    <ellipse cx="0" cy="0" rx="52" ry="74" transform="rotate(26)" fill="#FFFFFF" opacity="0.95"/>
+    <text x="0" y="24" text-anchor="middle" font-family="Arial Black, Impact, sans-serif" font-weight="900" font-size="72" fill="#E0202C" stroke="#16213E" stroke-width="5">+4</text>
+  </g>
+
+  <!-- Comic Sparkle Stars -->
+  <g fill="#FFF59D" stroke="#16213E" stroke-width="5" stroke-linejoin="round">
+    <path d="M92,102 L101,122 L122,126 L104,139 L108,160 L92,148 L75,160 L79,139 L62,126 L83,122 Z"/>
+    <path d="M424,96 L431,111 L448,114 L434,124 L438,140 L424,130 L410,140 L414,124 L400,114 L417,111 Z"/>
+  </g>
+
+  <!-- Chunky 3D UNO! Emblem -->
+  <g transform="translate(256 344) rotate(-6)">
+    <text x="0" y="12" text-anchor="middle" font-family="Arial Black, Impact, sans-serif" font-weight="900" font-size="130" fill="#16213E" stroke="#16213E" stroke-width="32" stroke-linejoin="round">UNO!</text>
+    <text x="0" y="0" text-anchor="middle" font-family="Arial Black, Impact, sans-serif" font-weight="900" font-size="130" fill="url(#unoGold)" stroke="#16213E" stroke-width="14" stroke-linejoin="round">UNO!</text>
+  </g>
+
+  <!-- PARTY Glossy Ribbon Pill -->
+  <g transform="translate(256 426)">
+    <rect x="-112" y="-30" width="224" height="62" rx="31" fill="#16213E"/>
+    <rect x="-108" y="-36" width="216" height="58" rx="29" fill="#FF3B5C" stroke="#16213E" stroke-width="9"/>
+    <rect x="-90" y="-26" width="180" height="13" rx="6.5" fill="#FFFFFF" opacity="0.28"/>
+    <text x="0" y="9" text-anchor="middle" font-family="Arial Black, Impact, sans-serif" font-weight="900" font-size="38" letter-spacing="4" fill="#FFFFFF" stroke="#16213E" stroke-width="5">PARTY</text>
+  </g>
 </svg>

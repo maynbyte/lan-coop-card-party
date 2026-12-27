@@ -69,10 +69,18 @@ func _build_ui() -> void:
 	_mount_point.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(_mount_point)
 
-	# Floating Top-Left: Clean Mode Badge + Sound Button (NO Lobby button on the tabletop!)
+	# Floating Top-Right: Clean Mode Badge + Sound Button (NO Lobby button on the tabletop!)
 	var top_hud := HBoxContainer.new()
 	top_hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	top_hud.position = Vector2(16, 10)
+	top_hud.anchor_left = 1.0
+	top_hud.anchor_right = 1.0
+	top_hud.anchor_top = 0.0
+	top_hud.anchor_bottom = 0.0
+	top_hud.offset_left = -250
+	top_hud.offset_right = -14
+	top_hud.offset_top = 10
+	top_hud.offset_bottom = 48
+	top_hud.alignment = BoxContainer.ALIGNMENT_END
 	top_hud.add_theme_constant_override("separation", 8)
 	add_child(top_hud)
 
@@ -85,22 +93,22 @@ func _build_ui() -> void:
 	_mode_title_label = Label.new()
 	_mode_title_label.text = "CLASSIC UNO!"
 	_mode_title_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	ThemeManager.style_comic_label(_mode_title_label, 14, Color.WHITE, 4)
+	ThemeManager.style_comic_label(_mode_title_label, 13, Color.WHITE, 4)
 	_mode_pill.add_child(_mode_title_label)
 
-	# Floating Top-Right: Glossy ⚙ Settings & Pause Menu Gear Button
+	# Floating Bottom-Left: Glossy Gold ⚙ Settings & Pause Menu Gear Button (matching reference!)
 	_settings_btn = Button.new()
 	_settings_btn.text = "⚙"
-	_settings_btn.anchor_left = 1.0
-	_settings_btn.anchor_right = 1.0
-	_settings_btn.anchor_top = 0.0
-	_settings_btn.anchor_bottom = 0.0
-	_settings_btn.offset_left = -56
-	_settings_btn.offset_right = -14
-	_settings_btn.offset_top = 10
-	_settings_btn.offset_bottom = 50
-	_settings_btn.add_theme_font_size_override("font_size", 20)
-	ThemeManager.style_accent_button(_settings_btn, ThemeManager.BTN_BLUE, Color.WHITE)
+	_settings_btn.anchor_left = 0.0
+	_settings_btn.anchor_right = 0.0
+	_settings_btn.anchor_top = 1.0
+	_settings_btn.anchor_bottom = 1.0
+	_settings_btn.offset_left = 14
+	_settings_btn.offset_right = 60
+	_settings_btn.offset_top = -56
+	_settings_btn.offset_bottom = -12
+	_settings_btn.add_theme_font_size_override("font_size", 22)
+	ThemeManager.style_accent_button(_settings_btn, ThemeManager.BTN_YELLOW, ThemeManager.INK_DARK)
 	_settings_btn.pressed.connect(func(): _settings_modal.open_modal(true))
 	add_child(_settings_btn)
 

@@ -6,6 +6,7 @@ const SOUNDS := [
 	"pop", "select", "play", "shuffle", "draw", "reverse", "skip",
 	"wild", "impact", "turn", "tick", "call", "win", "lose",
 	"avatar", "swatch", "randomize", "confirm", "join", "leave", "hint",
+	"splash", "whoosh", "skip_slam", "reverse_spin", "blast", "catch_alarm", "emote",
 ]
 
 var effects := 80

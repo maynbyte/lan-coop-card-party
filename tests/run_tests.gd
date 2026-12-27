@@ -58,6 +58,7 @@ func _spawn_uno(preset_id: String) -> UnoMode:
 func _test_scenes_instantiate() -> void:
 	print("-- Testing scenes instantiation --")
 	var paths := [
+		"res://scenes/SplashScreen.tscn",
 		"res://scenes/ui/CardView.tscn",
 		"res://scenes/HomeScreen.tscn",
 		"res://scenes/LobbyScreen.tscn",
@@ -312,6 +313,32 @@ func _test_full_ui_and_quick_solo() -> void:
 	var fx_before := active._fx_layer.get_child_count()
 	NetworkManager.send_emote("😂")
 	_assert(active._fx_layer.get_child_count() > fx_before, "In-game emote spawns comic speech bubble")
+
+	# Island Arena glossy square tiles + seat-targeted Skip / Reverse / Wild +4 animations
+	_assert(active._local_avatar.square_tile, "Island Arena renders local avatar as glossy square tile")
+	active._hands[1] = [
+		{"uid": 9520, "color": "Blue", "value": "SKIP"},
+		{"uid": 9521, "color": "Blue", "value": "REVERSE"},
+		{"uid": 9522, "color": "Wild", "value": "WILD4"},
+	]
+	active._active_color = "Blue"
+	active._turn_idx = 0
+	active._pending_draw = 0
+	active.handle_action(1, {"type": "play_card", "card_index": 0})
+	active.apply_state(active.get_state_for_peer(1))
+	var skipped_av: CartoonAvatar = active._avatar_by_pid.get(bot_pid) as CartoonAvatar
+	_assert(skipped_av != null and skipped_av.skip_flash > 0.0, "Skip card triggers red prohibition flash directly on skipped player avatar")
+
+	active._turn_idx = 0
+	active.handle_action(1, {"type": "play_card", "card_index": 0})
+	active.apply_state(active.get_state_for_peer(1))
+	_assert(active._center_fx._reverse_boost > 0.0, "Reverse card boosts spinning island turn arrows")
+
+	active._turn_idx = 0
+	var fx_pre_blast := active._fx_layer.get_child_count()
+	active.handle_action(1, {"type": "play_card", "card_index": 0, "chosen_color": "Red"})
+	active.apply_state(active.get_state_for_peer(1))
+	_assert(active._fx_layer.get_child_count() > fx_pre_blast, "Wild +4 spawns rainbow shockwave and card volley VFX")
 
 	shell.free()
 	NetworkManager.leave_room()
