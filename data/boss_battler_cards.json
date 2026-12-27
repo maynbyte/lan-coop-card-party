@@ -1,0 +1,88 @@
+{
+  "classes": [
+    {
+      "id": "tank",
+      "name": "Guardian",
+      "max_hp": 42,
+      "color": "#4DABF7",
+      "starter_deck": ["strike", "strike", "shield_ally", "shield_ally", "taunt_bash", "iron_wall", "oil_flask", "rally_cry"]
+    },
+    {
+      "id": "mage",
+      "name": "Stormcaster",
+      "max_hp": 32,
+      "color": "#B197FC",
+      "starter_deck": ["frost_bolt", "frost_bolt", "chain_lightning", "chain_lightning", "fireball", "mana_spark", "arcane_ward", "strike"]
+    },
+    {
+      "id": "healer",
+      "name": "Luminary",
+      "max_hp": 34,
+      "color": "#51CF66",
+      "starter_deck": ["mend", "mend", "group_heal", "holy_bolt", "frost_bolt", "mana_spark", "shield_ally", "rally_cry"]
+    },
+    {
+      "id": "rogue",
+      "name": "Alchemist",
+      "max_hp": 34,
+      "color": "#FFD43B",
+      "starter_deck": ["quick_slash", "quick_slash", "oil_flask", "oil_flask", "fireball", "expose_weakness", "chain_lightning", "smoke_screen"]
+    }
+  ],
+  "cards": {
+    "strike": { "title": "Strike", "cost": 1, "badge": "ATK", "color": "#FF6B6B", "body": "Deal 6 DMG to Boss.", "effects": [{ "type": "damage", "amount": 6 }] },
+    "quick_slash": { "title": "Quick Slash", "cost": 1, "badge": "ATK", "color": "#FFD43B", "body": "Deal 5 DMG & Draw 1.", "effects": [{ "type": "damage", "amount": 5 }, { "type": "draw", "amount": 1 }] },
+    "taunt_bash": { "title": "Shield Bash", "cost": 1, "badge": "TANK", "color": "#4DABF7", "body": "Deal 5 DMG & Gain 6 Block.", "effects": [{ "type": "damage", "amount": 5 }, { "type": "block_self", "amount": 6 }] },
+    "shield_ally": { "title": "Aegis Ally", "cost": 1, "badge": "ALLY", "color": "#4DABF7", "body": "Give selected ally +9 Block.", "target": "ally", "effects": [{ "type": "block_ally", "amount": 9 }] },
+    "iron_wall": { "title": "Iron Wall", "cost": 2, "badge": "TEAM", "color": "#4DABF7", "body": "ALL allies gain +7 Block.", "effects": [{ "type": "block_all", "amount": 7 }] },
+    "frost_bolt": { "title": "Tidal Surge", "cost": 1, "badge": "WATER", "color": "#38D9A9", "body": "Deal 5 DMG & apply WET (2x Lightning!).", "effects": [{ "type": "damage", "amount": 5 }, { "type": "status_boss", "status": "WET", "stacks": 2 }] },
+    "chain_lightning": { "title": "Storm Bolt", "cost": 2, "badge": "SHOCK", "color": "#B197FC", "body": "Deal 9 DMG (2x if Boss is WET!).", "effects": [{ "type": "damage", "amount": 9, "element": "LIGHTNING" }] },
+    "oil_flask": { "title": "Oil Flask", "cost": 1, "badge": "SETUP", "color": "#FF922B", "body": "Apply OILED (+12 DMG on next Fire!).", "effects": [{ "type": "status_boss", "status": "OILED", "stacks": 2 }] },
+    "fireball": { "title": "Pyro Blast", "cost": 2, "badge": "FIRE", "color": "#FF6B6B", "body": "Deal 8 DMG (+12 Boom if OILED!).", "effects": [{ "type": "damage", "amount": 8, "element": "FIRE" }] },
+    "expose_weakness": { "title": "Expose", "cost": 1, "badge": "DEBUFF", "color": "#FFD43B", "body": "Apply 2 VULNERABLE (+50% DMG).", "effects": [{ "type": "status_boss", "status": "VULNERABLE", "stacks": 2 }] },
+    "mend": { "title": "Mend", "cost": 1, "badge": "HEAL", "color": "#51CF66", "body": "Heal selected ally for 9 HP.", "target": "ally", "effects": [{ "type": "heal_ally", "amount": 9 }] },
+    "group_heal": { "title": "Sanctuary", "cost": 2, "badge": "TEAM", "color": "#51CF66", "body": "Heal ALL allies for 6 HP.", "effects": [{ "type": "heal_all", "amount": 6 }] },
+    "holy_bolt": { "title": "Radiant Bolt", "cost": 1, "badge": "ATK", "color": "#51CF66", "body": "Deal 6 DMG & Heal self 3 HP.", "effects": [{ "type": "damage", "amount": 6 }, { "type": "heal_self", "amount": 3 }] },
+    "mana_spark": { "title": "Energy Link", "cost": 0, "badge": "ALLY", "color": "#B197FC", "body": "Selected ally gets +1 Energy & Draw 1.", "target": "ally", "effects": [{ "type": "energy_ally", "amount": 1 }, { "type": "draw_ally", "amount": 1 }] },
+    "arcane_ward": { "title": "Arcane Ward", "cost": 1, "badge": "DEF", "color": "#B197FC", "body": "Gain 7 Block & Draw 1.", "effects": [{ "type": "block_self", "amount": 7 }, { "type": "draw", "amount": 1 }] },
+    "smoke_screen": { "title": "Smoke Bomb", "cost": 1, "badge": "DEF", "color": "#9BA6C2", "body": "Gain 6 Block & Boss loses 2 ATK.", "effects": [{ "type": "block_self", "amount": 6 }, { "type": "weaken_boss", "amount": 2 }] },
+    "rally_cry": { "title": "Battle Cry", "cost": 1, "badge": "TEAM", "color": "#FF922B", "body": "ALL allies draw 1 card.", "effects": [{ "type": "draw_all", "amount": 1 }] },
+    "thunderstorm": { "title": "Thunderstorm", "cost": 2, "badge": "RARE", "color": "#B197FC", "body": "Deal 12 Shock DMG (2x if WET!) & Draw 1.", "effects": [{ "type": "damage", "amount": 12, "element": "LIGHTNING" }, { "type": "draw", "amount": 1 }] },
+    "meteor": { "title": "Meteor Strike", "cost": 2, "badge": "RARE", "color": "#FF6B6B", "body": "Deal 13 Fire DMG (+12 if OILED!).", "effects": [{ "type": "damage", "amount": 13, "element": "FIRE" }] },
+    "divine_aegis": { "title": "Divine Aegis", "cost": 2, "badge": "RARE", "color": "#51CF66", "body": "ALL allies +10 Block & +5 HP.", "effects": [{ "type": "block_all", "amount": 10 }, { "type": "heal_all", "amount": 5 }] },
+    "overcharge": { "title": "Overcharge", "cost": 0, "badge": "RARE", "color": "#FFD43B", "body": "ALL allies gain +1 Energy!", "effects": [{ "type": "energy_all", "amount": 1 }] }
+  },
+  "reward_pool": ["thunderstorm", "meteor", "divine_aegis", "overcharge", "iron_wall", "expose_weakness", "group_heal", "mana_spark"],
+  "bosses": [
+    {
+      "name": "Iron Golem",
+      "hp_per_player": 42,
+      "color": "#4DABF7",
+      "intents": [
+        { "label": "Heavy Slam", "type": "single", "dmg": 12 },
+        { "label": "Ground Quake", "type": "aoe", "dmg": 7 },
+        { "label": "Fortify + Smash", "type": "single_shield", "dmg": 9, "block": 8 }
+      ]
+    },
+    {
+      "name": "Venom Hydra",
+      "hp_per_player": 54,
+      "color": "#51CF66",
+      "intents": [
+        { "label": "Acid Spray", "type": "aoe", "dmg": 8 },
+        { "label": "Twin Fangs", "type": "single", "dmg": 15 },
+        { "label": "Toxic Surge", "type": "aoe", "dmg": 10 }
+      ]
+    },
+    {
+      "name": "Dread Dragon",
+      "hp_per_player": 68,
+      "color": "#FF6B6B",
+      "intents": [
+        { "label": "Inferno Breath", "type": "aoe", "dmg": 11 },
+        { "label": "Dragon Claw", "type": "single", "dmg": 18 },
+        { "label": "Cataclysm", "type": "aoe", "dmg": 13 }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,82 @@
+{
+  "symbols": {
+    "SWORD": { "label": "SWORD", "icon": "⚔", "color": "#FF6B6B" },
+    "SHIELD": { "label": "SHIELD", "icon": "🛡", "color": "#4DABF7" },
+    "SCROLL": { "label": "SCROLL", "icon": "✦", "color": "#B197FC" },
+    "JUMP": { "label": "JUMP", "icon": "⚡", "color": "#51CF66" },
+    "ARROW": { "label": "ARROW", "icon": "➤", "color": "#FFD43B" }
+  },
+  "heroes": [
+    {
+      "id": "knight",
+      "name": "Paladin",
+      "color": "#4DABF7",
+      "skill_name": "Aegis Bash",
+      "skill_desc": "Clears 1 SWORD + 1 SHIELD from obstacle (15s CD)",
+      "skill_cooldown": 15.0,
+      "skill_effect": { "type": "clear_symbols", "symbols": ["SWORD", "SHIELD"] },
+      "deck_weights": { "SWORD": 5, "SHIELD": 6, "JUMP": 2, "ARROW": 1, "SCROLL": 1, "WILD": 2, "TEAM_DRAW": 1 }
+    },
+    {
+      "id": "mage",
+      "name": "Arcanist",
+      "color": "#B197FC",
+      "skill_name": "Time Warp",
+      "skill_desc": "+12s on timer & clears 1 SCROLL (18s CD)",
+      "skill_cooldown": 18.0,
+      "skill_effect": { "type": "time_and_clear", "seconds": 12.0, "symbols": ["SCROLL"] },
+      "deck_weights": { "SCROLL": 7, "SHIELD": 3, "SWORD": 2, "ARROW": 2, "JUMP": 1, "WILD": 2, "TEAM_DRAW": 2 }
+    },
+    {
+      "id": "rogue",
+      "name": "Shadowblade",
+      "color": "#51CF66",
+      "skill_name": "Flash Step",
+      "skill_desc": "Clears 2 JUMP/SWORD & you draw 2 (14s CD)",
+      "skill_cooldown": 14.0,
+      "skill_effect": { "type": "clear_and_draw", "symbols": ["JUMP", "SWORD"], "draw": 2 },
+      "deck_weights": { "JUMP": 6, "SWORD": 5, "ARROW": 3, "SCROLL": 1, "SHIELD": 1, "WILD": 2, "TEAM_DRAW": 1 }
+    },
+    {
+      "id": "ranger",
+      "name": "Sharpshooter",
+      "color": "#FFD43B",
+      "skill_name": "Volley",
+      "skill_desc": "Clears 1 ARROW + 1 random symbol (14s CD)",
+      "skill_cooldown": 14.0,
+      "skill_effect": { "type": "arrow_plus_any" },
+      "deck_weights": { "ARROW": 6, "JUMP": 4, "SWORD": 3, "SHIELD": 2, "SCROLL": 1, "WILD": 2, "TEAM_DRAW": 1 }
+    }
+  ],
+  "obstacles": [
+    { "name": "Goblin Ambush", "kind": "Monster", "req": ["SWORD", "ARROW"] },
+    { "name": "Spiked Pit", "kind": "Trap", "req": ["JUMP", "JUMP"] },
+    { "name": "Cursed Door", "kind": "Obstacle", "req": ["SCROLL", "SHIELD"] },
+    { "name": "Armored Slime", "kind": "Monster", "req": ["SWORD", "SCROLL", "SHIELD"] },
+    { "name": "Rolling Boulder", "kind": "Trap", "req": ["JUMP", "SHIELD", "JUMP"] },
+    { "name": "Skeleton Archers", "kind": "Monster", "req": ["SHIELD", "ARROW", "SWORD"] },
+    { "name": "Arcane Barrier", "kind": "Obstacle", "req": ["SCROLL", "SCROLL", "ARROW"] },
+    { "name": "Cave Troll", "kind": "Monster", "req": ["SWORD", "SWORD", "SHIELD"] },
+    { "name": "Poison Darts", "kind": "Trap", "req": ["SHIELD", "JUMP", "ARROW"] },
+    { "name": "Mimic Chest", "kind": "Monster", "req": ["SWORD", "SCROLL", "JUMP"] },
+    { "name": "Fire Gargoyle", "kind": "Monster", "req": ["SHIELD", "ARROW", "SCROLL", "SWORD"] },
+    { "name": "Collapsing Bridge", "kind": "Trap", "req": ["JUMP", "JUMP", "ARROW", "SHIELD"] }
+  ],
+  "bosses": [
+    {
+      "name": "Obsidian Dragon",
+      "kind": "FINAL BOSS",
+      "req": ["SWORD", "SHIELD", "SCROLL", "JUMP", "ARROW", "SWORD", "SHIELD"]
+    },
+    {
+      "name": "Dread Lich King",
+      "kind": "FINAL BOSS",
+      "req": ["SCROLL", "SCROLL", "SWORD", "SHIELD", "ARROW", "JUMP", "SCROLL"]
+    },
+    {
+      "name": "Iron Titan",
+      "kind": "FINAL BOSS",
+      "req": ["SHIELD", "SHIELD", "SWORD", "SWORD", "JUMP", "ARROW", "SCROLL"]
+    }
+  ]
+}
