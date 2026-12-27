@@ -17,11 +17,13 @@ A vibrant, cartoony **4-player landscape Android LAN UNO! Card Game** built with
 
 ## Offline audio
 
-Tap **SOUND** on the home screen, in the lobby or at the table to set sound effects and music independently. Move either slider to zero to mute it. Each device saves its settings in `user://audio.cfg`. Opening the controls keeps the match and turn clock running.
+Tap **SOUND** on the home screen, in the lobby or at the table to set sound effects and music independently. Move either slider to zero to mute it. Each device saves its settings in `user://audio.cfg`. Opening the controls keeps the match and turn clock running. The **Sound Effects** switch in Settings mutes effects and restores your last nonzero volume when switched back on. Music keeps its own level.
+
+Card throws have a swish and a landing tap. Jump-Ins, successful catches, stacked penalties and passes each have their own cue. Each of the six emotes plays a short effect when its bubble appears. Disable **In-Game Emotes** to hide and silence them, or mute effects to keep just the visuals.
 
 Profile controls give different sounds for avatar picks, ring colors, randomizing and saving. In the lobby, you hear human players join, leave or change their ready status. The first roster and subsequent refreshes with no changes stay quiet.
 
-When you have no playable card, the draw arrow gets a single prompt in place of the usual turn chime. Only the player who needs to draw hears it. The bounce animation stays silent.
+When you have no playable card, the draw arrow gets a single prompt in place of the usual turn chime. Only the player who needs to draw hears it. The bounce animation stays silent. With **Draw Hint Arrow** disabled, you hear the regular turn chime instead.
 
 The host includes a sequence number and a list of public cues in each reliable state update. Each phone plays a new action once, adds its own turn chime and last-three-seconds countdown, and selects the round result for its player or team. The call button triggers a short vocal cheer. All sounds and the looping instrumental are bundled under `assets/audio/` and were generated with Sound and edited for this project.
 

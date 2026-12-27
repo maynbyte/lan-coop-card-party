@@ -4,6 +4,8 @@ extends Button
 
 var _layer: CanvasLayer
 var _save_timer: Timer
+var _effects_slider: HSlider
+var _effects_label: Label
 
 
 func _ready() -> void:
@@ -20,6 +22,9 @@ func _ready() -> void:
 
 func _open() -> void:
 	if _layer != null:
+		# The Settings switch can change the level while this panel is hidden.
+		_effects_slider.set_value_no_signal(AudioManager.effects)
+		_effects_label.text = _level_text(AudioManager.effects)
 		_layer.show()
 		return
 	_layer = CanvasLayer.new()
@@ -85,6 +90,8 @@ func _add_slider(box: VBoxContainer, caption: String, is_sfx: bool) -> void:
 		_save_timer.start(0.3)
 	)
 	if is_sfx:
+		_effects_slider = slider
+		_effects_label = value_label
 		slider.drag_ended.connect(func(changed: bool):
 			if changed:
 				AudioManager.play("play")

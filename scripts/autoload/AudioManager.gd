@@ -6,9 +6,14 @@ const SOUNDS := [
 	"pop", "select", "play", "shuffle", "draw", "reverse", "skip",
 	"wild", "impact", "turn", "tick", "call", "win", "lose",
 	"avatar", "swatch", "randomize", "confirm", "join", "leave", "hint",
+	"catch", "jump", "penalty", "pass", "flight", "tab",
+	"laugh", "fire", "shock", "cool", "tears", "clap",
 ]
 
-var effects := 80
+const DEFAULT_EFFECTS := 80
+
+var effects := DEFAULT_EFFECTS
+var _last_effects := DEFAULT_EFFECTS
 var music := 20
 var _theme := AudioStreamPlayer.new()
 var _players: Dictionary[String, AudioStreamPlayer] = {}
@@ -49,8 +54,14 @@ func play(cue: String) -> void:
 		_players[cue].play()
 
 
+func enable_effects(enabled: bool) -> void:
+	set_levels(_last_effects if enabled else 0, music)
+
+
 func set_levels(sfx_percent: int, music_percent: int) -> void:
 	effects = clampi(sfx_percent, 0, 100)
+	if effects > 0:
+		_last_effects = effects
 	music = clampi(music_percent, 0, 100)
 	for player: AudioStreamPlayer in _players.values():
 		if effects == 0:
@@ -66,6 +77,7 @@ func set_levels(sfx_percent: int, music_percent: int) -> void:
 func save_settings(path: String = SETTINGS) -> Error:
 	var cfg := ConfigFile.new()
 	cfg.set_value("audio", "effects", effects)
+	cfg.set_value("audio", "last_effects", _last_effects)
 	cfg.set_value("audio", "music", music)
 	return cfg.save(path)
 
@@ -74,4 +86,5 @@ func load_settings(path: String = SETTINGS) -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(path) != OK:
 		cfg.clear()
-	set_levels(int(cfg.get_value("audio", "effects", 80)), int(cfg.get_value("audio", "music", 20)))
+	_last_effects = clampi(int(cfg.get_value("audio", "last_effects", DEFAULT_EFFECTS)), 1, 100)
+	set_levels(int(cfg.get_value("audio", "effects", DEFAULT_EFFECTS)), int(cfg.get_value("audio", "music", 20)))
