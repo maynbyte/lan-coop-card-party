@@ -1,9 +1,8 @@
 extends Control
-## Cartoony 16:9 Landscape Main Menu for UNO! Party:
-## - Two-column landscape layout: tilted UNO! PARTY logo + interactive fanned card deck on left,
-##   cream comic panel with 6 mode presets + 3 chunky 3D-beveled action buttons on right.
-## - Floating cartoon HUD bar: clickable Profile pill, LAN Ready indicator, and Day/Sunset/Night theme toggle.
-## - Clean overlay modals for Player Profile customization and Nearby LAN Rooms / Direct IP join.
+## Cartoony 125%-Zoomed 16:9 Landscape Main Menu for UNO! Party:
+## - Tuned cleanly for 1024x576 logical viewport (125% zoomed mobile scale)
+## - Two-column EDIT PROFILE modal with live avatar preview, 6 selectable cartoon characters,
+##   ring color picker, nickname input, room name field, and 1-tap Randomize button.
 
 signal navigate_to_lobby()
 
@@ -24,6 +23,15 @@ const SHORT_PRESET_NAMES := {
 	"team_coop": "Team 2v2",
 }
 
+const PROFILE_SWATCHES := [
+	"#2398F2",
+	"#FFD43B",
+	"#F03E3E",
+	"#36C94E",
+	"#8B5CF6",
+	"#FF6B9D",
+]
+
 var _bg: CartoonBackground
 var _profile_avatar: CartoonAvatar
 var _profile_name_lbl: Label
@@ -39,8 +47,11 @@ var _preset_grid: GridContainer
 var _join_btn: Button
 var _status_label: Label
 
-# Modals
+# Upgraded Profile Modal & Rooms Modal
 var _profile_modal: ColorRect
+var _preview_avatar: CartoonAvatar
+var _preview_name_lbl: Label
+var _avatar_pick_widgets: Array = []
 var _rooms_modal: ColorRect
 var _name_input: LineEdit
 var _room_input: LineEdit
@@ -49,13 +60,15 @@ var _rooms_list: VBoxContainer
 var _color_buttons: Array = []
 
 var _selected_preset_id: String = "classic"
-var _selected_color: String = ThemeManager.AVATAR_COLORS[0]
+var _selected_color: String = PROFILE_SWATCHES[5]
+var _selected_avatar_id: int = 0
 var _discovered_count: int = 0
 
 
 func _ready() -> void:
 	ThemeManager.apply_to_root(self)
 	_selected_color = NetworkManager.local_avatar_color
+	_selected_avatar_id = NetworkManager.local_avatar_id
 	_selected_preset_id = str(NetworkManager.game_settings.get("preset_id", "classic"))
 	if _selected_preset_id == "custom":
 		_selected_preset_id = "classic"
@@ -83,8 +96,8 @@ func _process(delta: float) -> void:
 		var node: Control = _hero_card_nodes[i]
 		if not is_instance_valid(node):
 			continue
-		var bob := sin(_anim_time * 2.3 + float(i) * 0.85) * 4.5
-		var target_y: float = float(_hero_base_y[i]) + bob + (-20.0 if i == _popped_card_idx else 0.0)
+		var bob := sin(_anim_time * 2.3 + float(i) * 0.85) * 4.0
+		var target_y: float = float(_hero_base_y[i]) + bob + (-16.0 if i == _popped_card_idx else 0.0)
 		node.position.y = lerpf(node.position.y, target_y, minf(1.0, delta * 10.0))
 
 
@@ -97,42 +110,43 @@ func _build_ui() -> void:
 
 	var margin := MarginContainer.new()
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	margin.add_theme_constant_override("margin_left", 28)
-	margin.add_theme_constant_override("margin_right", 28)
-	margin.add_theme_constant_override("margin_top", 18)
-	margin.add_theme_constant_override("margin_bottom", 20)
+	margin.add_theme_constant_override("margin_left", 20)
+	margin.add_theme_constant_override("margin_right", 20)
+	margin.add_theme_constant_override("margin_top", 12)
+	margin.add_theme_constant_override("margin_bottom", 14)
 	add_child(margin)
 
 	var outer := VBoxContainer.new()
 	outer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	outer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	outer.add_theme_constant_override("separation", 12)
+	outer.add_theme_constant_override("separation", 8)
 	margin.add_child(outer)
 
 	# --- TOP HUD BAR ---
 	var top_bar := HBoxContainer.new()
-	top_bar.add_theme_constant_override("separation", 14)
+	top_bar.add_theme_constant_override("separation", 10)
 	outer.add_child(top_bar)
 
 	# Left: Profile Pill Button
 	var profile_pill := PanelContainer.new()
-	var pp_box := ThemeManager.make_button_box(ThemeManager.CREAM_CARD, ThemeManager.INK_DARK, 24, 3, 4)
-	pp_box.content_margin_left = 8
-	pp_box.content_margin_right = 16
-	pp_box.content_margin_top = 4
-	pp_box.content_margin_bottom = 6
+	var pp_box := ThemeManager.make_button_box(ThemeManager.CREAM_CARD, ThemeManager.INK_DARK, 22, 3, 4)
+	pp_box.content_margin_left = 7
+	pp_box.content_margin_right = 14
+	pp_box.content_margin_top = 3
+	pp_box.content_margin_bottom = 5
 	profile_pill.add_theme_stylebox_override("panel", pp_box)
 	top_bar.add_child(profile_pill)
 
 	var pp_row := HBoxContainer.new()
-	pp_row.add_theme_constant_override("separation", 10)
+	pp_row.add_theme_constant_override("separation", 8)
 	profile_pill.add_child(pp_row)
 
 	_profile_avatar = CartoonAvatar.new()
 	_profile_avatar.configure({
 		"name": NetworkManager.local_player_name,
 		"color": _selected_color,
-		"diameter": 46.0,
+		"avatar_id": _selected_avatar_id,
+		"diameter": 42.0,
 	})
 	pp_row.add_child(_profile_avatar)
 
@@ -143,12 +157,12 @@ func _build_ui() -> void:
 
 	_profile_name_lbl = Label.new()
 	_profile_name_lbl.text = "%s ✎" % NetworkManager.local_player_name.to_upper()
-	ThemeManager.style_comic_label(_profile_name_lbl, 17, ThemeManager.INK_DARK, 0)
+	ThemeManager.style_comic_label(_profile_name_lbl, 15, ThemeManager.INK_DARK, 0)
 	pp_text_col.add_child(_profile_name_lbl)
 
 	var tap_edit_lbl := Label.new()
-	tap_edit_lbl.text = "Tap to edit profile"
-	ThemeManager.style_comic_label(tap_edit_lbl, 12, ThemeManager.TEXT_MUTED, 0)
+	tap_edit_lbl.text = "Change Avatar & Name"
+	ThemeManager.style_comic_label(tap_edit_lbl, 11, ThemeManager.TEXT_MUTED, 0)
 	pp_text_col.add_child(tap_edit_lbl)
 
 	var pp_click := Button.new()
@@ -158,7 +172,8 @@ func _build_ui() -> void:
 	var empty := StyleBoxEmpty.new()
 	for s in ["normal", "hover", "pressed", "focus"]:
 		pp_click.add_theme_stylebox_override(s, empty)
-	pp_click.pressed.connect(func(): _profile_modal.visible = true)
+	AudioManager.set_button_cue(pp_click, "pop")
+	pp_click.pressed.connect(_open_profile_modal)
 	profile_pill.add_child(pp_click)
 
 	# Center: LAN Ready Pill
@@ -167,18 +182,18 @@ func _build_ui() -> void:
 	top_bar.add_child(sp_l)
 
 	var lan_pill := PanelContainer.new()
-	var lp_box := ThemeManager.make_button_box(ThemeManager.BTN_GREEN, ThemeManager.INK_DARK, 22, 3, 4)
-	lp_box.content_margin_left = 18
-	lp_box.content_margin_right = 18
-	lp_box.content_margin_top = 8
-	lp_box.content_margin_bottom = 10
+	var lp_box := ThemeManager.make_button_box(ThemeManager.BTN_GREEN, ThemeManager.INK_DARK, 20, 3, 4)
+	lp_box.content_margin_left = 14
+	lp_box.content_margin_right = 14
+	lp_box.content_margin_top = 6
+	lp_box.content_margin_bottom = 8
 	lan_pill.add_theme_stylebox_override("panel", lp_box)
 	top_bar.add_child(lan_pill)
 
 	var ips := LanDiscovery.get_local_ipv4_addresses()
 	_lan_pill_lbl = Label.new()
 	_lan_pill_lbl.text = "((•)) LAN READY • %s" % (ips[0] if not ips.is_empty() else "LOCALHOST")
-	ThemeManager.style_comic_label(_lan_pill_lbl, 16, Color.WHITE, 4)
+	ThemeManager.style_comic_label(_lan_pill_lbl, 14, Color.WHITE, 4)
 	lan_pill.add_child(_lan_pill_lbl)
 
 	var sp_r := Control.new()
@@ -188,7 +203,8 @@ func _build_ui() -> void:
 
 	# Right: Theme Switcher Button
 	_theme_btn = Button.new()
-	_theme_btn.custom_minimum_size = Vector2(146, 46)
+	_theme_btn.custom_minimum_size = Vector2(126, 42)
+	_theme_btn.add_theme_font_size_override("font_size", 14)
 	_theme_btn.pressed.connect(_cycle_menu_theme)
 	top_bar.add_child(_theme_btn)
 
@@ -196,47 +212,47 @@ func _build_ui() -> void:
 	var body := HBoxContainer.new()
 	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	body.add_theme_constant_override("separation", 28)
+	body.add_theme_constant_override("separation", 18)
 	outer.add_child(body)
 
 	# LEFT COLUMN: Hero Logo + Interactive Card Fan + Speech Bubble Tip
 	var left_col := VBoxContainer.new()
 	left_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	left_col.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	left_col.size_flags_stretch_ratio = 0.96
+	left_col.size_flags_stretch_ratio = 0.94
 	left_col.alignment = BoxContainer.ALIGNMENT_CENTER
-	left_col.add_theme_constant_override("separation", 8)
+	left_col.add_theme_constant_override("separation", 6)
 	body.add_child(left_col)
 
 	# Dynamic Tilted Cartoon Title
 	var logo_box := Control.new()
-	logo_box.custom_minimum_size = Vector2(460, 178)
+	logo_box.custom_minimum_size = Vector2(390, 144)
 	logo_box.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	left_col.add_child(logo_box)
 
 	var uno_lbl := Label.new()
 	uno_lbl.text = "UNO!"
 	uno_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	uno_lbl.position = Vector2(30, 0)
-	uno_lbl.size = Vector2(400, 105)
-	uno_lbl.pivot_offset = Vector2(200, 52)
+	uno_lbl.position = Vector2(15, 0)
+	uno_lbl.size = Vector2(360, 88)
+	uno_lbl.pivot_offset = Vector2(180, 44)
 	uno_lbl.rotation_degrees = -6.0
-	ThemeManager.style_comic_label(uno_lbl, 86, Color("#FFD93B"), 14)
+	ThemeManager.style_comic_label(uno_lbl, 72, Color("#FFD93B"), 12)
 	logo_box.add_child(uno_lbl)
 
 	var party_lbl := Label.new()
 	party_lbl.text = "PARTY"
 	party_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	party_lbl.position = Vector2(40, 88)
-	party_lbl.size = Vector2(380, 82)
-	party_lbl.pivot_offset = Vector2(190, 40)
+	party_lbl.position = Vector2(20, 72)
+	party_lbl.size = Vector2(350, 70)
+	party_lbl.pivot_offset = Vector2(175, 35)
 	party_lbl.rotation_degrees = -4.5
-	ThemeManager.style_comic_label(party_lbl, 64, Color("#FF7B2C"), 13)
+	ThemeManager.style_comic_label(party_lbl, 54, Color("#FF7B2C"), 11)
 	logo_box.add_child(party_lbl)
 
 	# Interactive Animated Hero Card Fan
 	var fan_stage := Control.new()
-	fan_stage.custom_minimum_size = Vector2(470, 194)
+	fan_stage.custom_minimum_size = Vector2(396, 158)
 	fan_stage.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	left_col.add_child(fan_stage)
 
@@ -252,12 +268,12 @@ func _build_ui() -> void:
 			"value": hc["value"],
 			"playable": true,
 			"table_card": true,
-			"min_size": Vector2(114, 160),
+			"min_size": Vector2(92, 130),
 		})
-		var base_x := 178.0 + (float(i) - mid) * 76.0
-		var base_y := 22.0 + absf(float(i) - mid) * 9.0
+		var base_x := 152.0 + (float(i) - mid) * 62.0
+		var base_y := 18.0 + absf(float(i) - mid) * 7.5
 		card.position = Vector2(base_x, base_y)
-		card.pivot_offset = Vector2(57, 80)
+		card.pivot_offset = Vector2(46, 65)
 		card.rotation_degrees = (float(i) - mid) * 8.5
 		card.card_pressed.connect(func(_d: Dictionary): _on_tap_hero_card(i))
 		fan_stage.add_child(card)
@@ -266,68 +282,68 @@ func _build_ui() -> void:
 
 	# Comic Speech Bubble Tip
 	var tip_panel := PanelContainer.new()
-	var tip_sb := ThemeManager.make_panel_box(Color.WHITE, ThemeManager.INK_DARK, 18, 3, 10)
-	tip_sb.content_margin_left = 18
-	tip_sb.content_margin_right = 18
+	var tip_sb := ThemeManager.make_panel_box(Color.WHITE, ThemeManager.INK_DARK, 16, 3, 8)
+	tip_sb.content_margin_left = 14
+	tip_sb.content_margin_right = 14
 	tip_panel.add_theme_stylebox_override("panel", tip_sb)
 	tip_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	tip_panel.custom_minimum_size.x = 420
+	tip_panel.custom_minimum_size.x = 360
 	left_col.add_child(tip_panel)
 
 	_tip_label = Label.new()
 	_tip_label.text = "TAP ANY CARD ABOVE • PICK A MODE TO PLAY!"
 	_tip_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_tip_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	ThemeManager.style_comic_label(_tip_label, 14, ThemeManager.INK_DARK, 0)
+	ThemeManager.style_comic_label(_tip_label, 13, ThemeManager.INK_DARK, 0)
 	tip_panel.add_child(_tip_label)
 
 	# RIGHT COLUMN: Cream Comic Action Card (6 Presets + 3 Big Buttons)
 	var right_wrap := CenterContainer.new()
 	right_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right_wrap.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	right_wrap.size_flags_stretch_ratio = 1.04
+	right_wrap.size_flags_stretch_ratio = 1.06
 	body.add_child(right_wrap)
 
 	var card_panel := PanelContainer.new()
-	card_panel.custom_minimum_size = Vector2(540, 0)
-	card_panel.add_theme_stylebox_override("panel", ThemeManager.make_cartoon_panel(ThemeManager.CREAM_CARD, ThemeManager.INK_DARK, 24, 4, 20, 7))
+	card_panel.custom_minimum_size = Vector2(450, 0)
+	card_panel.add_theme_stylebox_override("panel", ThemeManager.make_cartoon_panel(ThemeManager.CREAM_CARD, ThemeManager.INK_DARK, 22, 4, 16, 6))
 	right_wrap.add_child(card_panel)
 
 	var card_v := VBoxContainer.new()
-	card_v.add_theme_constant_override("separation", 12)
+	card_v.add_theme_constant_override("separation", 10)
 	card_panel.add_child(card_v)
 
 	_preset_grid = GridContainer.new()
 	_preset_grid.columns = 2
-	_preset_grid.add_theme_constant_override("h_separation", 12)
-	_preset_grid.add_theme_constant_override("v_separation", 10)
+	_preset_grid.add_theme_constant_override("h_separation", 10)
+	_preset_grid.add_theme_constant_override("v_separation", 8)
 	card_v.add_child(_preset_grid)
 	_rebuild_preset_chips()
 
 	var sep := Control.new()
-	sep.custom_minimum_size.y = 4
+	sep.custom_minimum_size.y = 2
 	card_v.add_child(sep)
 
 	var host_btn := Button.new()
 	host_btn.text = "HOST LAN PARTY"
-	host_btn.custom_minimum_size.y = 58
-	host_btn.add_theme_font_size_override("font_size", 22)
+	host_btn.custom_minimum_size.y = 50
+	host_btn.add_theme_font_size_override("font_size", 19)
 	ThemeManager.style_accent_button(host_btn, ThemeManager.BTN_GREEN, Color.WHITE)
 	host_btn.pressed.connect(_on_host_pressed)
 	card_v.add_child(host_btn)
 
 	_join_btn = Button.new()
 	_join_btn.text = "JOIN NEARBY ROOM  (SCANNING...)"
-	_join_btn.custom_minimum_size.y = 58
-	_join_btn.add_theme_font_size_override("font_size", 20)
+	_join_btn.custom_minimum_size.y = 50
+	_join_btn.add_theme_font_size_override("font_size", 17)
 	ThemeManager.style_accent_button(_join_btn, ThemeManager.BTN_BLUE, Color.WHITE)
 	_join_btn.pressed.connect(func(): _rooms_modal.visible = true)
 	card_v.add_child(_join_btn)
 
 	var solo_btn := Button.new()
 	solo_btn.text = "QUICK PLAY VS 3 BOTS"
-	solo_btn.custom_minimum_size.y = 58
-	solo_btn.add_theme_font_size_override("font_size", 22)
+	solo_btn.custom_minimum_size.y = 50
+	solo_btn.add_theme_font_size_override("font_size", 19)
 	ThemeManager.style_accent_button(solo_btn, ThemeManager.BTN_ORANGE, Color.WHITE)
 	solo_btn.pressed.connect(_on_quick_solo_pressed)
 	card_v.add_child(solo_btn)
@@ -336,7 +352,7 @@ func _build_ui() -> void:
 	_status_label.text = ""
 	_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	ThemeManager.style_comic_label(_status_label, 14, ThemeManager.BTN_RED, 0)
+	ThemeManager.style_comic_label(_status_label, 13, ThemeManager.BTN_RED, 0)
 	card_v.add_child(_status_label)
 
 	# --- OVERLAY MODALS ---
@@ -347,7 +363,7 @@ func _build_ui() -> void:
 func _build_profile_modal() -> void:
 	_profile_modal = ColorRect.new()
 	_profile_modal.visible = false
-	_profile_modal.color = Color(0.05, 0.09, 0.2, 0.62)
+	_profile_modal.color = Color(0.05, 0.09, 0.2, 0.65)
 	_profile_modal.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(_profile_modal)
 
@@ -356,82 +372,194 @@ func _build_profile_modal() -> void:
 	_profile_modal.add_child(center)
 
 	var box := PanelContainer.new()
-	box.custom_minimum_size = Vector2(520, 0)
-	box.add_theme_stylebox_override("panel", ThemeManager.make_cartoon_panel(ThemeManager.CREAM_CARD, ThemeManager.INK_DARK, 24, 4, 22, 8))
+	box.custom_minimum_size = Vector2(760, 444)
+	box.add_theme_stylebox_override("panel", ThemeManager.make_cartoon_panel(ThemeManager.CREAM_CARD, ThemeManager.BTN_YELLOW, 24, 5, 18, 8))
 	center.add_child(box)
 
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 12)
-	box.add_child(v)
+	var outer_v := VBoxContainer.new()
+	outer_v.add_theme_constant_override("separation", 12)
+	box.add_child(outer_v)
 
+	# Header Row: ★ EDIT PROFILE ★ + Close X
 	var hdr := HBoxContainer.new()
-	v.add_child(hdr)
-	var title := ThemeManager.make_pill_header("PLAYER PROFILE", ThemeManager.BTN_BLUE)
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hdr.add_child(title)
+	hdr.add_theme_constant_override("separation", 10)
+	outer_v.add_child(hdr)
+
+	var sp_h := Control.new()
+	sp_h.custom_minimum_size.x = 42
+	hdr.add_child(sp_h)
+
+	var title_wrap := CenterContainer.new()
+	title_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hdr.add_child(title_wrap)
+	title_wrap.add_child(ThemeManager.make_pill_header("★ EDIT PROFILE ★", ThemeManager.BTN_BLUE))
 
 	var close_btn := Button.new()
 	close_btn.text = "✕"
-	close_btn.custom_minimum_size = Vector2(46, 44)
+	close_btn.custom_minimum_size = Vector2(42, 40)
 	ThemeManager.style_accent_button(close_btn, ThemeManager.BTN_RED, Color.WHITE)
 	close_btn.pressed.connect(func(): _profile_modal.visible = false)
 	hdr.add_child(close_btn)
 
-	var name_lbl := Label.new()
-	name_lbl.text = "Your Nickname"
-	ThemeManager.style_comic_label(name_lbl, 15, ThemeManager.TEXT_MUTED, 0)
-	v.add_child(name_lbl)
+	# Two-Column Profile Editor Body
+	var cols := HBoxContainer.new()
+	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	cols.add_theme_constant_override("separation", 18)
+	outer_v.add_child(cols)
+
+	# LEFT COLUMN: Live Preview Card + Nameplate + Randomize
+	var preview_card := PanelContainer.new()
+	preview_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	preview_card.size_flags_stretch_ratio = 0.78
+	preview_card.add_theme_stylebox_override("panel", ThemeManager.make_panel_box(ThemeManager.CREAM_SLOT, ThemeManager.CREAM_BORDER, 18, 2, 14))
+	cols.add_child(preview_card)
+
+	var pv := VBoxContainer.new()
+	pv.alignment = BoxContainer.ALIGNMENT_CENTER
+	pv.add_theme_constant_override("separation", 10)
+	preview_card.add_child(pv)
+
+	var pv_hdr := Label.new()
+	pv_hdr.text = "LIVE PREVIEW"
+	pv_hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ThemeManager.style_comic_label(pv_hdr, 14, ThemeManager.BTN_ORANGE, 3)
+	pv.add_child(pv_hdr)
+
+	var av_center := CenterContainer.new()
+	pv.add_child(av_center)
+	_preview_avatar = CartoonAvatar.new()
+	_preview_avatar.configure({
+		"name": NetworkManager.local_player_name,
+		"color": _selected_color,
+		"avatar_id": _selected_avatar_id,
+		"is_turn": true,
+		"diameter": 134.0,
+	})
+	av_center.add_child(_preview_avatar)
+
+	var np_panel := PanelContainer.new()
+	np_panel.add_theme_stylebox_override("panel", ThemeManager.make_panel_box(Color.WHITE, ThemeManager.BTN_YELLOW, 14, 3, 6))
+	pv.add_child(np_panel)
+
+	_preview_name_lbl = Label.new()
+	_preview_name_lbl.text = NetworkManager.local_player_name.to_upper()
+	_preview_name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ThemeManager.style_comic_label(_preview_name_lbl, 20, ThemeManager.INK_DARK, 0)
+	np_panel.add_child(_preview_name_lbl)
+
+	var rand_btn := Button.new()
+	rand_btn.text = "🎲 RANDOMIZE"
+	rand_btn.custom_minimum_size.y = 42
+	rand_btn.add_theme_font_size_override("font_size", 15)
+	ThemeManager.style_accent_button(rand_btn, ThemeManager.BTN_PURPLE, Color.WHITE)
+	AudioManager.set_button_cue(rand_btn, "randomize")
+	rand_btn.pressed.connect(_on_randomize_profile)
+	pv.add_child(rand_btn)
+
+	# RIGHT COLUMN: Nickname + Choose Avatar Grid + Ring Color + Room Name + Save
+	var form_v := VBoxContainer.new()
+	form_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	form_v.size_flags_stretch_ratio = 1.22
+	form_v.add_theme_constant_override("separation", 8)
+	cols.add_child(form_v)
+
+	var name_hdr := Label.new()
+	name_hdr.text = "NICKNAME"
+	ThemeManager.style_comic_label(name_hdr, 13, ThemeManager.BTN_ORANGE, 3)
+	form_v.add_child(name_hdr)
 
 	_name_input = LineEdit.new()
-	_name_input.placeholder_text = "Enter nickname..."
+	_name_input.placeholder_text = "Enter your nickname..."
 	_name_input.text = NetworkManager.local_player_name
 	_name_input.max_length = 16
 	_name_input.text_changed.connect(_on_name_changed)
-	v.add_child(_name_input)
+	form_v.add_child(_name_input)
 
-	var room_lbl := Label.new()
-	room_lbl.text = "Optional LAN Room Name"
-	ThemeManager.style_comic_label(room_lbl, 15, ThemeManager.TEXT_MUTED, 0)
-	v.add_child(room_lbl)
+	var av_hdr := Label.new()
+	av_hdr.text = "CHOOSE AVATAR"
+	ThemeManager.style_comic_label(av_hdr, 13, ThemeManager.BTN_ORANGE, 3)
+	form_v.add_child(av_hdr)
 
-	_room_input = LineEdit.new()
-	_room_input.placeholder_text = "e.g. Living Room Table"
-	_room_input.max_length = 24
-	v.add_child(_room_input)
+	var av_panel := PanelContainer.new()
+	av_panel.add_theme_stylebox_override("panel", ThemeManager.make_panel_box(ThemeManager.CREAM_SLOT, ThemeManager.CREAM_BORDER, 16, 2, 8))
+	form_v.add_child(av_panel)
 
-	var col_lbl := Label.new()
-	col_lbl.text = "Avatar Color"
-	ThemeManager.style_comic_label(col_lbl, 15, ThemeManager.TEXT_MUTED, 0)
-	v.add_child(col_lbl)
+	var av_grid := GridContainer.new()
+	av_grid.columns = 6
+	av_grid.add_theme_constant_override("h_separation", 6)
+	av_grid.add_theme_constant_override("v_separation", 6)
+	av_panel.add_child(av_grid)
+
+	_avatar_pick_widgets.clear()
+	for i in range(CartoonAvatar.AVATAR_COUNT):
+		var slot := Control.new()
+		slot.custom_minimum_size = Vector2(58, 58)
+		av_grid.add_child(slot)
+
+		var av_w := CartoonAvatar.new()
+		av_w.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		av_w.configure({
+			"name": CartoonAvatar.AVATAR_NAMES[i],
+			"color": _selected_color,
+			"avatar_id": i,
+			"selected": i == _selected_avatar_id,
+			"diameter": 56.0,
+		})
+		slot.add_child(av_w)
+
+		var btn := Button.new()
+		btn.flat = true
+		btn.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		var empty_sb := StyleBoxEmpty.new()
+		for st in ["normal", "hover", "pressed", "focus"]:
+			btn.add_theme_stylebox_override(st, empty_sb)
+		AudioManager.set_button_cue(btn, "avatar")
+		btn.pressed.connect(_on_pick_avatar.bind(i))
+		slot.add_child(btn)
+		_avatar_pick_widgets.append(av_w)
+
+	var col_hdr := Label.new()
+	col_hdr.text = "RING COLOR"
+	ThemeManager.style_comic_label(col_hdr, 13, ThemeManager.BTN_ORANGE, 3)
+	form_v.add_child(col_hdr)
 
 	var color_row := HBoxContainer.new()
-	color_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	color_row.add_theme_constant_override("separation", 10)
-	v.add_child(color_row)
+	form_v.add_child(color_row)
 
-	for hex in ThemeManager.AVATAR_COLORS:
+	_color_buttons.clear()
+	for hex in PROFILE_SWATCHES:
 		var cbtn := Button.new()
-		cbtn.custom_minimum_size = Vector2(44, 44)
+		cbtn.custom_minimum_size = Vector2(40, 40)
+		AudioManager.set_button_cue(cbtn, "swatch")
 		cbtn.pressed.connect(_on_pick_color.bind(hex))
 		color_row.add_child(cbtn)
 		_color_buttons.append({"btn": cbtn, "hex": hex})
 	_refresh_color_swatches()
 
+	_room_input = LineEdit.new()
+	_room_input.placeholder_text = "Optional Host Room Name (e.g. Living Room)"
+	_room_input.max_length = 24
+	form_v.add_child(_room_input)
+
 	var save_btn := Button.new()
 	save_btn.text = "SAVE PROFILE ✓"
-	save_btn.custom_minimum_size.y = 50
+	save_btn.custom_minimum_size.y = 48
+	save_btn.add_theme_font_size_override("font_size", 18)
 	ThemeManager.style_accent_button(save_btn, ThemeManager.BTN_GREEN, Color.WHITE)
+	AudioManager.set_button_cue(save_btn, "confirm")
 	save_btn.pressed.connect(func():
 		_apply_profile()
 		_profile_modal.visible = false
 	)
-	v.add_child(save_btn)
+	form_v.add_child(save_btn)
 
 
 func _build_rooms_modal() -> void:
 	_rooms_modal = ColorRect.new()
 	_rooms_modal.visible = false
-	_rooms_modal.color = Color(0.05, 0.09, 0.2, 0.62)
+	_rooms_modal.color = Color(0.05, 0.09, 0.2, 0.65)
 	_rooms_modal.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(_rooms_modal)
 
@@ -440,12 +568,12 @@ func _build_rooms_modal() -> void:
 	_rooms_modal.add_child(center)
 
 	var box := PanelContainer.new()
-	box.custom_minimum_size = Vector2(600, 420)
-	box.add_theme_stylebox_override("panel", ThemeManager.make_cartoon_panel(ThemeManager.CREAM_CARD, ThemeManager.INK_DARK, 24, 4, 22, 8))
+	box.custom_minimum_size = Vector2(580, 380)
+	box.add_theme_stylebox_override("panel", ThemeManager.make_cartoon_panel(ThemeManager.CREAM_CARD, ThemeManager.INK_DARK, 22, 4, 18, 8))
 	center.add_child(box)
 
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 12)
+	v.add_theme_constant_override("separation", 10)
 	box.add_child(v)
 
 	var hdr := HBoxContainer.new()
@@ -456,7 +584,7 @@ func _build_rooms_modal() -> void:
 
 	var close_btn := Button.new()
 	close_btn.text = "✕"
-	close_btn.custom_minimum_size = Vector2(46, 44)
+	close_btn.custom_minimum_size = Vector2(42, 40)
 	ThemeManager.style_accent_button(close_btn, ThemeManager.BTN_RED, Color.WHITE)
 	close_btn.pressed.connect(func(): _rooms_modal.visible = false)
 	hdr.add_child(close_btn)
@@ -474,11 +602,11 @@ func _build_rooms_modal() -> void:
 
 	var manual_lbl := Label.new()
 	manual_lbl.text = "Or Connect Directly by Host IP (Same Wi-Fi / Hotspot)"
-	ThemeManager.style_comic_label(manual_lbl, 14, ThemeManager.TEXT_MUTED, 0)
+	ThemeManager.style_comic_label(manual_lbl, 13, ThemeManager.TEXT_MUTED, 0)
 	v.add_child(manual_lbl)
 
 	var manual_row := HBoxContainer.new()
-	manual_row.add_theme_constant_override("separation", 10)
+	manual_row.add_theme_constant_override("separation", 8)
 	v.add_child(manual_row)
 
 	_ip_input = LineEdit.new()
@@ -488,21 +616,68 @@ func _build_rooms_modal() -> void:
 
 	var join_ip_btn := Button.new()
 	join_ip_btn.text = "JOIN IP"
-	join_ip_btn.custom_minimum_size = Vector2(120, 48)
+	join_ip_btn.custom_minimum_size = Vector2(110, 44)
 	ThemeManager.style_accent_button(join_ip_btn, ThemeManager.BTN_GREEN, Color.WHITE)
 	join_ip_btn.pressed.connect(_on_manual_join_pressed)
 	manual_row.add_child(join_ip_btn)
 
 
-func _on_name_changed(t: String) -> void:
-	var shown := t.strip_edges()
+func _open_profile_modal() -> void:
+	_refresh_profile_preview()
+	_profile_modal.visible = true
+
+
+func _on_name_changed(_t: String) -> void:
+	_refresh_profile_preview()
+
+
+func _on_pick_avatar(avatar_idx: int) -> void:
+	_selected_avatar_id = avatar_idx
+	_refresh_profile_preview()
+
+
+func _on_pick_color(hex: String) -> void:
+	_selected_color = hex
+	_refresh_color_swatches()
+	_refresh_profile_preview()
+
+
+func _on_randomize_profile() -> void:
+	_selected_avatar_id = randi() % CartoonAvatar.AVATAR_COUNT
+	_selected_color = PROFILE_SWATCHES[randi() % PROFILE_SWATCHES.size()]
+	_refresh_color_swatches()
+	_refresh_profile_preview()
+
+
+func _refresh_profile_preview() -> void:
+	var shown := _name_input.text.strip_edges() if _name_input != null else NetworkManager.local_player_name
 	var display := shown if not shown.is_empty() else "Player"
 	_profile_name_lbl.text = "%s ✎" % display.to_upper()
 	_profile_avatar.configure({
 		"name": display,
 		"color": _selected_color,
-		"diameter": 46.0,
+		"avatar_id": _selected_avatar_id,
+		"diameter": 42.0,
 	})
+	if _preview_avatar != null:
+		_preview_avatar.configure({
+			"name": display,
+			"color": _selected_color,
+			"avatar_id": _selected_avatar_id,
+			"is_turn": true,
+			"diameter": 134.0,
+		})
+	if _preview_name_lbl != null:
+		_preview_name_lbl.text = display.to_upper()
+	for i in range(_avatar_pick_widgets.size()):
+		var aw: CartoonAvatar = _avatar_pick_widgets[i]
+		aw.configure({
+			"name": CartoonAvatar.AVATAR_NAMES[i],
+			"color": _selected_color,
+			"avatar_id": i,
+			"selected": i == _selected_avatar_id,
+			"diameter": 56.0,
+		})
 
 
 func _on_tap_hero_card(idx: int) -> void:
@@ -527,11 +702,11 @@ func _rebuild_preset_chips() -> void:
 		var short_name: String = str(SHORT_PRESET_NAMES.get(pid, p["name"]))
 		btn.text = ("★ " + short_name) if is_sel else short_name
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		btn.custom_minimum_size.y = 46
-		btn.add_theme_font_size_override("font_size", 17)
+		btn.custom_minimum_size.y = 40
+		btn.add_theme_font_size_override("font_size", 15)
 		ThemeManager.style_accent_button(btn, col, Color.WHITE)
 		if is_sel:
-			btn.add_theme_stylebox_override("normal", ThemeManager.make_button_box(col.lightened(0.08), ThemeManager.BTN_YELLOW, 16, 4, 5))
+			btn.add_theme_stylebox_override("normal", ThemeManager.make_button_box(col.lightened(0.08), ThemeManager.BTN_YELLOW, 14, 4, 4))
 		else:
 			btn.modulate = Color(1, 1, 1, 0.88)
 		btn.pressed.connect(func():
@@ -557,16 +732,10 @@ func _apply_menu_theme() -> void:
 		mode = "cartoon"
 		NetworkManager.menu_style_id = mode
 	_bg.set_mode(mode)
-	var labels := {"cartoon": "☀ DAY SKY", "sunset": "🌅 SUNSET", "night": "🌙 ARCADE"}
+	var labels := {"cartoon": "☀ DAY", "sunset": "🌅 SUNSET", "night": "🌙 NIGHT"}
 	var cols := {"cartoon": ThemeManager.BTN_YELLOW, "sunset": ThemeManager.BTN_ORANGE, "night": ThemeManager.BTN_PURPLE}
-	_theme_btn.text = str(labels.get(mode, "☀ DAY SKY"))
+	_theme_btn.text = str(labels.get(mode, "☀ DAY"))
 	ThemeManager.style_accent_button(_theme_btn, cols.get(mode, ThemeManager.BTN_YELLOW), ThemeManager.INK_DARK if mode == "cartoon" else Color.WHITE)
-
-
-func _on_pick_color(hex: String) -> void:
-	_selected_color = hex
-	_refresh_color_swatches()
-	_on_name_changed(_name_input.text)
 
 
 func _refresh_color_swatches() -> void:
@@ -575,15 +744,15 @@ func _refresh_color_swatches() -> void:
 		var hex: String = item["hex"]
 		var col := Color(hex)
 		var border := ThemeManager.BTN_YELLOW if hex == _selected_color else ThemeManager.INK_DARK
-		btn.add_theme_stylebox_override("normal", ThemeManager.make_button_box(col, border, 22, 3, 3))
-		btn.add_theme_stylebox_override("hover", ThemeManager.make_button_box(col.lightened(0.1), border, 22, 3, 3))
-		btn.add_theme_stylebox_override("pressed", ThemeManager.make_button_box(col, ThemeManager.BTN_YELLOW, 22, 3, 2))
+		btn.add_theme_stylebox_override("normal", ThemeManager.make_button_box(col, border, 20, 3, 3))
+		btn.add_theme_stylebox_override("hover", ThemeManager.make_button_box(col.lightened(0.1), border, 20, 3, 3))
+		btn.add_theme_stylebox_override("pressed", ThemeManager.make_button_box(col, ThemeManager.BTN_YELLOW, 20, 3, 2))
 		btn.text = "✓" if hex == _selected_color else ""
 		btn.add_theme_color_override("font_color", Color.WHITE)
 
 
 func _apply_profile() -> void:
-	NetworkManager.set_local_profile(_name_input.text, _selected_color)
+	NetworkManager.set_local_profile(_name_input.text, _selected_color, _selected_avatar_id)
 	NetworkManager.game_settings = UnoSettings.get_preset_rules(_selected_preset_id)
 
 
@@ -631,19 +800,19 @@ func _on_rooms_updated(rooms: Array) -> void:
 
 	if rooms.is_empty():
 		var empty_panel := PanelContainer.new()
-		empty_panel.add_theme_stylebox_override("panel", ThemeManager.make_panel_box(ThemeManager.CREAM_SLOT, ThemeManager.CREAM_BORDER, 14, 2, 14))
+		empty_panel.add_theme_stylebox_override("panel", ThemeManager.make_panel_box(ThemeManager.CREAM_SLOT, ThemeManager.CREAM_BORDER, 14, 2, 12))
 		var empty_lbl := Label.new()
 		empty_lbl.text = "No LAN rooms found yet.\nMake sure everyone is on the same Wi-Fi or phone hotspot, or enter a Host IP below."
 		empty_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		empty_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		ThemeManager.style_comic_label(empty_lbl, 14, ThemeManager.TEXT_MUTED, 0)
+		ThemeManager.style_comic_label(empty_lbl, 13, ThemeManager.TEXT_MUTED, 0)
 		empty_panel.add_child(empty_lbl)
 		_rooms_list.add_child(empty_panel)
 		return
 
 	for room in rooms:
 		var card := PanelContainer.new()
-		card.add_theme_stylebox_override("panel", ThemeManager.make_panel_box(ThemeManager.CREAM_SLOT, ThemeManager.INK_DARK, 16, 3, 12))
+		card.add_theme_stylebox_override("panel", ThemeManager.make_panel_box(ThemeManager.CREAM_SLOT, ThemeManager.INK_DARK, 16, 3, 10))
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 10)
 		card.add_child(row)
@@ -654,7 +823,7 @@ func _on_rooms_updated(rooms: Array) -> void:
 
 		var r_name := Label.new()
 		r_name.text = str(room.get("room_name", "UNO! Party Table"))
-		ThemeManager.style_comic_label(r_name, 17, ThemeManager.INK_DARK, 0)
+		ThemeManager.style_comic_label(r_name, 16, ThemeManager.INK_DARK, 0)
 		info.add_child(r_name)
 
 		var r_meta := Label.new()
@@ -664,13 +833,13 @@ func _on_rooms_updated(rooms: Array) -> void:
 			int(room.get("max_players", 8)),
 			str(room.get("preset_name", "Classic UNO!")),
 		]
-		ThemeManager.style_comic_label(r_meta, 13, ThemeManager.TEXT_MUTED, 0)
+		ThemeManager.style_comic_label(r_meta, 12, ThemeManager.TEXT_MUTED, 0)
 		info.add_child(r_meta)
 
 		var btn := Button.new()
 		btn.text = "IN GAME" if bool(room.get("in_game", false)) else "JOIN"
 		btn.disabled = bool(room.get("in_game", false))
-		btn.custom_minimum_size = Vector2(104, 44)
+		btn.custom_minimum_size = Vector2(96, 40)
 		ThemeManager.style_accent_button(btn, ThemeManager.BTN_GREEN, Color.WHITE)
 		btn.pressed.connect(_on_join_discovered.bind(str(room["ip"]), int(room.get("port", NetworkManager.GAME_PORT))))
 		row.add_child(btn)

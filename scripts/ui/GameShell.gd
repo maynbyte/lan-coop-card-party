@@ -69,28 +69,28 @@ func _build_ui() -> void:
 	# Floating Top-Left Cartoony HUD (← LOBBY + Preset Pill)
 	var top_hud := HBoxContainer.new()
 	top_hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	top_hud.position = Vector2(20, 14)
-	top_hud.add_theme_constant_override("separation", 10)
+	top_hud.position = Vector2(16, 10)
+	top_hud.add_theme_constant_override("separation", 8)
 	add_child(top_hud)
 
 	_lobby_btn = Button.new()
 	_lobby_btn.text = "← LOBBY"
-	_lobby_btn.custom_minimum_size = Vector2(118, 44)
-	_lobby_btn.add_theme_font_size_override("font_size", 16)
+	_lobby_btn.custom_minimum_size = Vector2(102, 38)
+	_lobby_btn.add_theme_font_size_override("font_size", 14)
 	ThemeManager.style_accent_button(_lobby_btn, ThemeManager.BTN_RED, Color.WHITE)
 	_lobby_btn.pressed.connect(_on_back_pressed)
 	top_hud.add_child(_lobby_btn)
 
 	_mode_pill = PanelContainer.new()
 	_mode_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_mode_pill.add_theme_stylebox_override("panel", ThemeManager.make_button_box(ThemeManager.BTN_RED, ThemeManager.INK_DARK, 15, 3, 4))
+	_mode_pill.add_theme_stylebox_override("panel", ThemeManager.make_button_box(ThemeManager.BTN_RED, ThemeManager.INK_DARK, 14, 3, 4))
 	top_hud.add_child(_mode_pill)
 	top_hud.add_child(SoundButton.new())
 
 	_mode_title_label = Label.new()
 	_mode_title_label.text = "CLASSIC UNO!"
 	_mode_title_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	ThemeManager.style_comic_label(_mode_title_label, 15, Color.WHITE, 4)
+	ThemeManager.style_comic_label(_mode_title_label, 14, Color.WHITE, 4)
 	_mode_pill.add_child(_mode_title_label)
 
 	# Floating Comic Toast Banner (top-center, below top seat)

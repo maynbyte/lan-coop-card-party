@@ -5,6 +5,7 @@ const SETTINGS := "user://audio.cfg"
 const SOUNDS := [
 	"pop", "select", "play", "shuffle", "draw", "reverse", "skip",
 	"wild", "impact", "turn", "tick", "call", "win", "lose",
+	"avatar", "swatch", "randomize", "confirm", "join", "leave", "hint",
 ]
 
 var effects := 80
@@ -25,14 +26,17 @@ func _ready() -> void:
 	get_tree().node_added.connect(_on_node_added)
 
 
+## Configure before adding the button. An empty cue reserves feedback for
+## the host's confirmation instead of playing a second, speculative pop.
+func set_button_cue(button: Button, cue: String) -> void:
+	button.set_meta(&"button_cue", cue)
+
+
 func _on_node_added(node: Node) -> void:
-	# Flat card hit targets have their own tactile feedback.
-	if node is Button and not node.flat and not node.pressed.is_connected(_on_button):
-		node.pressed.connect(_on_button)
-
-
-func _on_button() -> void:
-	play("pop")
+	if node is Button:
+		var cue := str(node.get_meta(&"button_cue", "" if node.flat else "pop"))
+		if not cue.is_empty() and not node.pressed.is_connected(play):
+			node.pressed.connect(play.bind(cue))
 
 
 func play(cue: String) -> void:

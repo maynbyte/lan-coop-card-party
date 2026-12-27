@@ -207,29 +207,43 @@ func _test_uno_team_coop() -> void:
 
 
 func _test_full_ui_and_quick_solo() -> void:
-	print("-- Testing Landscape Config, UNO! Party Name & 4-Player Tabletop UI --")
+	print("-- Testing 125% Zoom, Profile Avatars, Guest Lobby & Draw Arrow UX --")
 	_assert(str(ProjectSettings.get_setting("application/config/name")) == "UNO! Party", "App name is UNO! Party")
 	var vw := int(ProjectSettings.get_setting("display/window/size/viewport_width"))
 	var vh := int(ProjectSettings.get_setting("display/window/size/viewport_height"))
-	_assert(vw > vh, "Viewport is configured in landscape (%dx%d)" % [vw, vh])
+	_assert(vw == 1024 and vh == 576, "Viewport is configured at 125%% landscape zoom (%dx%d)" % [vw, vh])
 
 	var home: Control = load("res://scenes/HomeScreen.tscn").instantiate()
 	add_child(home)
 	_assert(home.is_node_ready(), "HomeScreen mounted and built cartoony landscape UI cleanly")
+	var old_level := AudioManager.effects
+	AudioManager.set_levels(0, AudioManager.music)
+	AudioManager.set_levels(60, AudioManager.music)
+	home._open_profile_modal()
+	var pick: Button = home._avatar_pick_widgets[2].get_parent().get_child(1)
+	pick.pressed.emit()
+	_assert(home._selected_avatar_id == 2 and AudioManager._players["avatar"].playing, "Avatar tap gives a distinct cue")
+	home._color_buttons[1]["btn"].pressed.emit()
+	_assert(AudioManager._players["swatch"].playing and not AudioManager._players["pop"].playing, "Custom profile cues replace generic clicks")
+	AudioManager.set_levels(old_level, AudioManager.music)
 	home.free()
 
-	NetworkManager.set_local_profile("Alice", "#FF6B9D")
+	NetworkManager.set_local_profile("Alice", "#FF6B9D", 3)
+	_assert(NetworkManager.local_avatar_id == 3, "Profile stores chosen cartoon avatar_id")
 	var err := NetworkManager.host_room("UNO Smoke Test", 42498)
 	_assert(err == OK, "NetworkManager.host_room succeeds")
+	_assert(int(NetworkManager.players[1]["avatar_id"]) == 3, "Host roster entry carries chosen avatar_id")
 	NetworkManager.add_bot()
 	NetworkManager.add_bot()
 	NetworkManager.add_bot()
 	NetworkManager.apply_uno_preset("no_mercy")
 	_assert(bool(NetworkManager.game_settings["no_mercy_cards"]) == true, "Applying No Mercy preset updates game_settings")
 
+	# Host Lobby shows 2-column Host panel and hides Guest-only panel
 	var lobby: Control = load("res://scenes/LobbyScreen.tscn").instantiate()
 	add_child(lobby)
-	_assert(lobby.is_node_ready(), "LobbyScreen mounted and built side-by-side landscape UI cleanly")
+	_assert(lobby.is_node_ready(), "LobbyScreen mounted and built Host view cleanly")
+	_assert(lobby._host_body.visible and not lobby._guest_body.visible, "Host sees full Mode & Rules lobby view")
 	lobby.free()
 
 	var shell: Control = load("res://scenes/GameShell.tscn").instantiate()
@@ -244,8 +258,65 @@ func _test_full_ui_and_quick_solo() -> void:
 		"4-player tabletop places opponents at Left, Top, and Right seats"
 	)
 	_assert(active._hand_fan_stage.get_child_count() == 7, "Local player hand fan renders 7 cards")
+
+	# Draw Arrow UX: 0 matching cards -> bouncing pointing arrow + hint appear
+	active._discard.append({"uid": 9500, "color": "Blue", "value": "5"})
+	active._active_color = "Blue"
+	active._turn_idx = 0
+	active._pending_draw = 0
+	active._drew_this_turn = false
+	active._hands[1] = [
+		{"uid": 9501, "color": "Red", "value": "2"},
+		{"uid": 9502, "color": "Green", "value": "9"},
+	]
+	var blocked := active.get_state_for_peer(1)
+	var other := active.get_state_for_peer(2)
+	var prior := {"sound_id": blocked["sound_id"]}
+	_assert(UnoMode.sound_changes(prior, blocked) == ["hint"], "No match gives one draw prompt instead of two chimes")
+	_assert(UnoMode.sound_changes(prior, other).is_empty(), "Other phones do not hear the draw prompt")
+	var repeated := blocked.duplicate(true)
+	repeated["turn_time_left"] = 6.5
+	_assert(UnoMode.sound_changes(blocked, repeated).is_empty(), "Bouncing arrow and clock updates stay quiet")
+	repeated["pending_draw"] = 4
+	_assert(UnoMode.sound_changes(prior, repeated) == ["hint"], "Unstackable draw prompts the active player")
+	repeated["drew_this_turn"] = true
+	_assert(UnoMode.sound_changes(blocked, repeated).is_empty(), "No prompt after drawing")
+	active.apply_state(blocked)
+	_assert(active._draw_arrow.visible and active._draw_hint_panel.visible, "Draw pointing arrow & hint appear when player has no matching cards")
+
+	# Adding a matching card hides the Draw pointing arrow
+	active._hands[1].append({"uid": 9503, "color": "Blue", "value": "7"})
+	active.apply_state(active.get_state_for_peer(1))
+	_assert(not active._draw_arrow.visible and not active._draw_hint_panel.visible, "Draw pointing arrow hides when player holds a playable card")
+
 	shell.free()
 	NetworkManager.leave_room()
+
+	# Non-Host Guest Lobby shows ONLY players in room (hides Host rules panel)
+	NetworkManager.players = {
+		1: {"id": 1, "name": "Alice", "color": "#FF6B9D", "avatar_id": 0, "ready": true, "is_bot": false},
+		2: {"id": 2, "name": "Bob", "color": "#2398F2", "avatar_id": 1, "ready": false, "is_bot": false},
+	}
+	var guest_lobby: Control = load("res://scenes/LobbyScreen.tscn").instantiate()
+	add_child(guest_lobby)
+	_assert(not guest_lobby._host_body.visible and guest_lobby._guest_body.visible, "Non-host guest sees ONLY Players in Room view")
+	_assert(guest_lobby._guest_players_grid.get_child_count() == 2, "Guest room grid displays all 2 players in room")
+	var roster := NetworkManager.players
+	var snapshot: Dictionary = guest_lobby._ready_snapshot(roster)
+	_assert(guest_lobby._lobby_cue({}, snapshot) == "", "Initial guest roster is silent")
+	roster[2]["ready"] = true
+	var ready: Dictionary = guest_lobby._ready_snapshot(roster)
+	_assert(guest_lobby._lobby_cue(snapshot, ready) == "confirm", "In-place ready change is audible")
+	_assert(guest_lobby._lobby_cue(ready, snapshot) == "swatch", "Unready cue differs from ready")
+	_assert(guest_lobby._lobby_cue(ready, ready) == "", "Repeated lobby broadcasts are silent")
+	roster[-1] = {"is_bot": true, "ready": true}
+	_assert(guest_lobby._ready_snapshot(roster) == ready, "Bot setup does not trigger guest sounds")
+	roster[3] = {"is_bot": false, "ready": false}
+	var joined: Dictionary = guest_lobby._ready_snapshot(roster)
+	_assert(guest_lobby._lobby_cue(ready, joined) == "join", "New player gives join cue")
+	_assert(guest_lobby._lobby_cue(joined, ready) == "leave", "Departing player gives leave cue")
+	guest_lobby.free()
+	NetworkManager.players.clear()
 
 
 func _test_enet_loopback() -> void:
@@ -301,6 +372,8 @@ func _test_audio() -> void:
 	button.free()
 
 	var mode := _spawn_uno("speed_blitz")
+	# Make this independent of whether the randomized opening hand can play.
+	mode._hands[1][0] = {"uid": 9899, "color": "Wild", "value": "WILD"}
 	var initial := mode.get_state_for_peer(1)
 	_assert(UnoMode.sound_changes({}, initial) == ["shuffle", "turn"], "Initial turn prompt for active player")
 	_assert(UnoMode.sound_changes({}, mode.get_state_for_peer(2)) == ["shuffle"], "No turn prompt for others")

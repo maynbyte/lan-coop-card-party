@@ -65,6 +65,7 @@ var _center_fx: TableCenterFx
 var _stack_banner: PanelContainer
 var _stack_lbl: Label
 var _draw_card_view: UnoCardView
+var _draw_arrow: DrawArrowPointer
 var _draw_pill_btn: Button
 var _discard_under_1: UnoCardView
 var _discard_under_2: UnoCardView
@@ -74,6 +75,8 @@ var _color_lbl: Label
 var _log_panel: PanelContainer
 var _log_label: Label
 var _pass_btn: Button
+var _draw_hint_panel: PanelContainer
+var _draw_hint_lbl: Label
 
 var _hand_fan_stage: Control
 var _local_banner: PanelContainer
@@ -105,30 +108,30 @@ func _build_ui() -> void:
 	_top_right_hud.anchor_right = 1.0
 	_top_right_hud.anchor_top = 0.0
 	_top_right_hud.anchor_bottom = 0.0
-	_top_right_hud.offset_left = -260
-	_top_right_hud.offset_right = -20
-	_top_right_hud.offset_top = 14
-	_top_right_hud.offset_bottom = 58
+	_top_right_hud.offset_left = -220
+	_top_right_hud.offset_right = -16
+	_top_right_hud.offset_top = 10
+	_top_right_hud.offset_bottom = 48
 	_top_right_hud.alignment = BoxContainer.ALIGNMENT_END
-	_top_right_hud.add_theme_constant_override("separation", 8)
+	_top_right_hud.add_theme_constant_override("separation", 6)
 	add_child(_top_right_hud)
 
 	_dir_badge = PanelContainer.new()
 	_dir_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_dir_badge.add_theme_stylebox_override("panel", ThemeManager.make_button_box(ThemeManager.BTN_BLUE, ThemeManager.INK_DARK, 16, 3, 4))
+	_dir_badge.add_theme_stylebox_override("panel", ThemeManager.make_button_box(ThemeManager.BTN_BLUE, ThemeManager.INK_DARK, 14, 3, 4))
 	_dir_lbl = Label.new()
 	_dir_lbl.text = "↻ CW"
-	ThemeManager.style_comic_label(_dir_lbl, 15, Color.WHITE, 4)
+	ThemeManager.style_comic_label(_dir_lbl, 14, Color.WHITE, 4)
 	_dir_badge.add_child(_dir_lbl)
 	_top_right_hud.add_child(_dir_badge)
 
 	_timer_badge = PanelContainer.new()
 	_timer_badge.visible = false
 	_timer_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_timer_badge.add_theme_stylebox_override("panel", ThemeManager.make_button_box(ThemeManager.BTN_YELLOW, ThemeManager.INK_DARK, 18, 3, 4))
+	_timer_badge.add_theme_stylebox_override("panel", ThemeManager.make_button_box(ThemeManager.BTN_YELLOW, ThemeManager.INK_DARK, 16, 3, 4))
 	_timer_lbl = Label.new()
 	_timer_lbl.text = "⏱ 10s"
-	ThemeManager.style_comic_label(_timer_lbl, 17, Color.WHITE, 4)
+	ThemeManager.style_comic_label(_timer_lbl, 15, Color.WHITE, 4)
 	_timer_badge.add_child(_timer_lbl)
 	_top_right_hud.add_child(_timer_badge)
 
@@ -138,41 +141,41 @@ func _build_ui() -> void:
 	_seat_top_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_seat_top_box.anchor_left = 0.25
 	_seat_top_box.anchor_right = 0.75
-	_seat_top_box.anchor_top = 0.015
-	_seat_top_box.anchor_bottom = 0.28
+	_seat_top_box.anchor_top = 0.01
+	_seat_top_box.anchor_bottom = 0.27
 	_seat_top_box.alignment = BoxContainer.ALIGNMENT_CENTER
-	_seat_top_box.add_theme_constant_override("separation", 28)
+	_seat_top_box.add_theme_constant_override("separation", 20)
 	add_child(_seat_top_box)
 
 	# Left Seat
 	_seat_left_box = VBoxContainer.new()
 	_seat_left_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_seat_left_box.anchor_left = 0.02
-	_seat_left_box.anchor_right = 0.27
-	_seat_left_box.anchor_top = 0.16
+	_seat_left_box.anchor_left = 0.015
+	_seat_left_box.anchor_right = 0.26
+	_seat_left_box.anchor_top = 0.14
 	_seat_left_box.anchor_bottom = 0.72
 	_seat_left_box.alignment = BoxContainer.ALIGNMENT_CENTER
-	_seat_left_box.add_theme_constant_override("separation", 14)
+	_seat_left_box.add_theme_constant_override("separation", 10)
 	add_child(_seat_left_box)
 
 	# Right Seat
 	_seat_right_box = VBoxContainer.new()
 	_seat_right_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_seat_right_box.anchor_left = 0.73
-	_seat_right_box.anchor_right = 0.98
-	_seat_right_box.anchor_top = 0.16
+	_seat_right_box.anchor_left = 0.74
+	_seat_right_box.anchor_right = 0.985
+	_seat_right_box.anchor_top = 0.14
 	_seat_right_box.anchor_bottom = 0.72
 	_seat_right_box.alignment = BoxContainer.ALIGNMENT_CENTER
-	_seat_right_box.add_theme_constant_override("separation", 14)
+	_seat_right_box.add_theme_constant_override("separation", 10)
 	add_child(_seat_right_box)
 
 	# --- CENTER TABLE PLAY ZONE (Rotating Arrow Ring + Draw Deck + Discard Pile + Color Orb) ---
 	var center_zone := Control.new()
 	center_zone.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	center_zone.anchor_left = 0.26
-	center_zone.anchor_right = 0.74
-	center_zone.anchor_top = 0.24
-	center_zone.anchor_bottom = 0.68
+	center_zone.anchor_left = 0.25
+	center_zone.anchor_right = 0.75
+	center_zone.anchor_top = 0.23
+	center_zone.anchor_bottom = 0.67
 	add_child(center_zone)
 
 	_center_fx = TableCenterFx.new()
@@ -183,7 +186,7 @@ func _build_ui() -> void:
 	center_stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	center_stack.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	center_stack.alignment = BoxContainer.ALIGNMENT_CENTER
-	center_stack.add_theme_constant_override("separation", 6)
+	center_stack.add_theme_constant_override("separation", 5)
 	center_zone.add_child(center_stack)
 
 	# Active Draw Stack Alert Pill
@@ -193,61 +196,75 @@ func _build_ui() -> void:
 	_stack_banner = PanelContainer.new()
 	_stack_banner.visible = false
 	_stack_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_stack_banner.add_theme_stylebox_override("panel", ThemeManager.make_button_box(ThemeManager.BTN_RED, ThemeManager.BTN_YELLOW, 16, 3, 4))
+	_stack_banner.add_theme_stylebox_override("panel", ThemeManager.make_button_box(ThemeManager.BTN_RED, ThemeManager.BTN_YELLOW, 14, 3, 3))
 	stack_wrap.add_child(_stack_banner)
 	_stack_lbl = Label.new()
 	_stack_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	ThemeManager.style_comic_label(_stack_lbl, 15, Color("#FFE066"), 4)
+	ThemeManager.style_comic_label(_stack_lbl, 13, Color("#FFE066"), 4)
 	_stack_banner.add_child(_stack_lbl)
 
 	# Draw Pile + Discard Pile + Active Color Orb Row
 	var piles_row := HBoxContainer.new()
 	piles_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	piles_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	piles_row.add_theme_constant_override("separation", 24)
+	piles_row.add_theme_constant_override("separation", 18)
 	center_stack.add_child(piles_row)
 
-	# Draw Deck Column (Card Stack + DRAW Button)
+	# Draw Deck Column (Card Stack + Bouncing Pointing Arrow + DRAW Button)
 	var draw_col := VBoxContainer.new()
 	draw_col.alignment = BoxContainer.ALIGNMENT_CENTER
-	draw_col.add_theme_constant_override("separation", 6)
+	draw_col.add_theme_constant_override("separation", 4)
 	piles_row.add_child(draw_col)
 
+	var draw_deck_anchor := Control.new()
+	draw_deck_anchor.custom_minimum_size = Vector2(86, 122)
+	draw_col.add_child(draw_deck_anchor)
+
 	_draw_card_view = UnoCardView.new()
+	_draw_card_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_draw_card_view.card_pressed.connect(func(_d: Dictionary): send_action({"type": "draw_card"}))
-	draw_col.add_child(_draw_card_view)
+	draw_deck_anchor.add_child(_draw_card_view)
+
+	# Bouncing golden pointing arrow anchored at top-left of Draw Deck, pointing straight at it!
+	_draw_arrow = DrawArrowPointer.new()
+	_draw_arrow.visible = false
+	_draw_arrow.position = Vector2(-62, -48)
+	_draw_arrow.size = Vector2(78, 78)
+	_draw_arrow.z_index = 40
+	draw_deck_anchor.add_child(_draw_arrow)
 
 	_draw_pill_btn = Button.new()
 	_draw_pill_btn.text = "DRAW"
-	_draw_pill_btn.custom_minimum_size = Vector2(96, 34)
-	_draw_pill_btn.add_theme_font_size_override("font_size", 15)
+	_draw_pill_btn.custom_minimum_size = Vector2(92, 32)
+	_draw_pill_btn.add_theme_font_size_override("font_size", 13)
 	ThemeManager.style_accent_button(_draw_pill_btn, ThemeManager.TABLE_WOOD_LIGHT, Color.WHITE)
+	AudioManager.set_button_cue(_draw_pill_btn, "")
 	_draw_pill_btn.pressed.connect(func(): send_action({"type": "draw_card"}))
 	draw_col.add_child(_draw_pill_btn)
 
 	# Discard Pile Stack (2 rotated under-cards + top active card)
 	var discard_stage := Control.new()
-	discard_stage.custom_minimum_size = Vector2(114, 158)
+	discard_stage.custom_minimum_size = Vector2(96, 134)
 	discard_stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	piles_row.add_child(discard_stage)
 
 	_discard_under_1 = UnoCardView.new()
-	_discard_under_1.configure({"mini_back": true, "min_size": Vector2(102, 144)})
-	_discard_under_1.position = Vector2(4, 10)
-	_discard_under_1.pivot_offset = Vector2(51, 72)
+	_discard_under_1.configure({"mini_back": true, "min_size": Vector2(86, 122)})
+	_discard_under_1.position = Vector2(3, 8)
+	_discard_under_1.pivot_offset = Vector2(43, 61)
 	_discard_under_1.rotation_degrees = -11.0
 	discard_stage.add_child(_discard_under_1)
 
 	_discard_under_2 = UnoCardView.new()
-	_discard_under_2.configure({"mini_back": true, "min_size": Vector2(102, 144)})
-	_discard_under_2.position = Vector2(8, 8)
-	_discard_under_2.pivot_offset = Vector2(51, 72)
+	_discard_under_2.configure({"mini_back": true, "min_size": Vector2(86, 122)})
+	_discard_under_2.position = Vector2(6, 6)
+	_discard_under_2.pivot_offset = Vector2(43, 61)
 	_discard_under_2.rotation_degrees = 8.0
 	discard_stage.add_child(_discard_under_2)
 
 	_discard_card_view = UnoCardView.new()
-	_discard_card_view.position = Vector2(6, 5)
-	_discard_card_view.pivot_offset = Vector2(51, 72)
+	_discard_card_view.position = Vector2(5, 4)
+	_discard_card_view.pivot_offset = Vector2(43, 61)
 	_discard_card_view.rotation_degrees = 5.0
 	discard_stage.add_child(_discard_card_view)
 
@@ -257,7 +274,7 @@ func _build_ui() -> void:
 	piles_row.add_child(orb_wrap)
 
 	_color_orb = PanelContainer.new()
-	_color_orb.custom_minimum_size = Vector2(72, 72)
+	_color_orb.custom_minimum_size = Vector2(60, 60)
 	_color_orb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	orb_wrap.add_child(_color_orb)
 
@@ -265,21 +282,21 @@ func _build_ui() -> void:
 	_color_lbl.text = "RED"
 	_color_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_color_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	ThemeManager.style_comic_label(_color_lbl, 14, Color.WHITE, 4)
+	ThemeManager.style_comic_label(_color_lbl, 12, Color.WHITE, 4)
 	_color_orb.add_child(_color_lbl)
 
 	# Action Feed + Optional Pass Turn Pill
 	var feed_row := HBoxContainer.new()
 	feed_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	feed_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	feed_row.add_theme_constant_override("separation", 10)
+	feed_row.add_theme_constant_override("separation", 8)
 	center_stack.add_child(feed_row)
 
 	_log_panel = PanelContainer.new()
 	_log_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var lp_sb := ThemeManager.make_panel_box(Color(0.06, 0.14, 0.2, 0.58), Color(1, 1, 1, 0.25), 14, 2, 5)
-	lp_sb.content_margin_left = 14
-	lp_sb.content_margin_right = 14
+	var lp_sb := ThemeManager.make_panel_box(Color(0.06, 0.14, 0.2, 0.58), Color(1, 1, 1, 0.25), 12, 2, 4)
+	lp_sb.content_margin_left = 12
+	lp_sb.content_margin_right = 12
 	lp_sb.shadow_size = 0
 	_log_panel.add_theme_stylebox_override("panel", lp_sb)
 	feed_row.add_child(_log_panel)
@@ -287,23 +304,47 @@ func _build_ui() -> void:
 	_log_label = Label.new()
 	_log_label.text = "Match color or symbol to play!"
 	_log_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	ThemeManager.style_comic_label(_log_label, 14, Color.WHITE, 3)
+	ThemeManager.style_comic_label(_log_label, 13, Color.WHITE, 3)
 	_log_panel.add_child(_log_label)
 
 	_pass_btn = Button.new()
 	_pass_btn.visible = false
 	_pass_btn.text = "PASS TURN →"
-	_pass_btn.custom_minimum_size = Vector2(130, 36)
-	_pass_btn.add_theme_font_size_override("font_size", 14)
+	_pass_btn.custom_minimum_size = Vector2(116, 32)
+	_pass_btn.add_theme_font_size_override("font_size", 13)
 	ThemeManager.style_accent_button(_pass_btn, ThemeManager.BTN_YELLOW, ThemeManager.INK_DARK)
 	_pass_btn.pressed.connect(func(): send_action({"type": "pass_turn"}))
 	feed_row.add_child(_pass_btn)
 
+	# Friendly Cream Hint Pill when player has NO playable cards
+	var hint_wrap := CenterContainer.new()
+	hint_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hint_wrap.anchor_left = 0.20
+	hint_wrap.anchor_right = 0.80
+	hint_wrap.anchor_top = 0.625
+	hint_wrap.anchor_bottom = 0.695
+	add_child(hint_wrap)
+
+	_draw_hint_panel = PanelContainer.new()
+	_draw_hint_panel.visible = false
+	_draw_hint_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var dh_sb := ThemeManager.make_panel_box(ThemeManager.CREAM_CARD, ThemeManager.BTN_YELLOW, 14, 3, 5)
+	dh_sb.content_margin_left = 16
+	dh_sb.content_margin_right = 16
+	_draw_hint_panel.add_theme_stylebox_override("panel", dh_sb)
+	hint_wrap.add_child(_draw_hint_panel)
+
+	_draw_hint_lbl = Label.new()
+	_draw_hint_lbl.text = "NO MATCHING CARDS — TAP DECK TO DRAW!"
+	_draw_hint_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ThemeManager.style_comic_label(_draw_hint_lbl, 13, ThemeManager.INK_DARK, 0)
+	_draw_hint_panel.add_child(_draw_hint_lbl)
+
 	# --- BOTTOM LOCAL PLAYER HAND FAN + TURN BANNER + STARBURST UNO! BUTTON ---
 	_hand_fan_stage = Control.new()
-	_hand_fan_stage.anchor_left = 0.08
-	_hand_fan_stage.anchor_right = 0.86
-	_hand_fan_stage.anchor_top = 0.65
+	_hand_fan_stage.anchor_left = 0.06
+	_hand_fan_stage.anchor_right = 0.85
+	_hand_fan_stage.anchor_top = 0.66
 	_hand_fan_stage.anchor_bottom = 0.96
 	_hand_fan_stage.resized.connect(_layout_local_hand_fan)
 	add_child(_hand_fan_stage)
@@ -313,7 +354,7 @@ func _build_ui() -> void:
 	bottom_pill_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bottom_pill_wrap.anchor_left = 0.25
 	bottom_pill_wrap.anchor_right = 0.75
-	bottom_pill_wrap.anchor_top = 0.905
+	bottom_pill_wrap.anchor_top = 0.895
 	bottom_pill_wrap.anchor_bottom = 0.992
 	add_child(bottom_pill_wrap)
 
@@ -324,16 +365,16 @@ func _build_ui() -> void:
 	var lb_row := HBoxContainer.new()
 	lb_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	lb_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	lb_row.add_theme_constant_override("separation", 10)
+	lb_row.add_theme_constant_override("separation", 8)
 	_local_banner.add_child(lb_row)
 
 	_local_avatar = CartoonAvatar.new()
-	_local_avatar.configure({"name": "You", "color": "#FF6B9D", "diameter": 42.0})
+	_local_avatar.configure({"name": "You", "color": "#FF6B9D", "diameter": 38.0})
 	lb_row.add_child(_local_avatar)
 
 	_local_name_lbl = Label.new()
 	_local_name_lbl.text = "YOUR HAND"
-	ThemeManager.style_comic_label(_local_name_lbl, 17, Color.WHITE, 4)
+	ThemeManager.style_comic_label(_local_name_lbl, 15, Color.WHITE, 4)
 	lb_row.add_child(_local_name_lbl)
 
 	# Bottom-Right Juicy Comic Starburst UNO! Shout Button
@@ -342,10 +383,10 @@ func _build_ui() -> void:
 	_uno_starburst_btn.anchor_right = 1.0
 	_uno_starburst_btn.anchor_top = 1.0
 	_uno_starburst_btn.anchor_bottom = 1.0
-	_uno_starburst_btn.offset_left = -172
-	_uno_starburst_btn.offset_right = -20
-	_uno_starburst_btn.offset_top = -126
-	_uno_starburst_btn.offset_bottom = -14
+	_uno_starburst_btn.offset_left = -146
+	_uno_starburst_btn.offset_right = -14
+	_uno_starburst_btn.offset_top = -108
+	_uno_starburst_btn.offset_bottom = -10
 	_uno_starburst_btn.set_active(false)
 	_uno_starburst_btn.pressed.connect(func(): send_action({"type": "call_uno"}))
 	add_child(_uno_starburst_btn)
@@ -958,6 +999,7 @@ func get_state_for_peer(peer_id: int) -> Dictionary:
 			"pid": pid,
 			"name": get_player_name(pid),
 			"color": str(roster.get(pid, {}).get("color", "#2398F2")),
+			"avatar_id": int(roster.get(pid, {}).get("avatar_id", 5 if is_bot(pid) else 0)),
 			"is_bot": is_bot(pid),
 			"is_host": pid == 1,
 			"card_count": cnt,
@@ -1008,6 +1050,19 @@ func get_state_for_peer(peer_id: int) -> Dictionary:
 
 # --- Client Tabletop UI Rendering (4-Player Landscape Card Table) ---
 
+static func _can_draw(state: Dictionary) -> bool:
+	return state.get("is_my_turn", false) and not state.get("drew_this_turn", false) and not state.get("game_over", false)
+
+
+static func _needs_draw(state: Dictionary) -> bool:
+	if not _can_draw(state):
+		return false
+	for card in state.get("my_hand", []):
+		if card.get("playable", false):
+			return false
+	return true
+
+
 ## Only play public events from the reliable state channel. Personal prompts
 ## are derived locally so spectators of another player's turn hear no ticking.
 static func sound_changes(previous: Dictionary, state: Dictionary) -> Array:
@@ -1018,7 +1073,10 @@ static func sound_changes(previous: Dictionary, state: Dictionary) -> Array:
 		if not previous.get("game_over", false):
 			cues.append("win" if state.get("won", false) else "lose")
 	elif state.get("is_my_turn", false):
-		if not previous.get("is_my_turn", false):
+		# One private prompt when the arrow appears, never on animation ticks.
+		if _needs_draw(state) and not _needs_draw(previous):
+			cues.append("hint")
+		elif not previous.get("is_my_turn", false):
 			cues.append("turn")
 		var seconds := ceili(float(state.get("turn_time_left", 0)))
 		if seconds in [1, 2, 3] and seconds != ceili(float(previous.get("turn_time_left", 0))):
@@ -1038,6 +1096,10 @@ func apply_state(state: Dictionary) -> void:
 	var pending_draw := int(state.get("pending_draw", 0))
 	var game_over := bool(state.get("game_over", false))
 	var rules: Dictionary = state.get("rules", {})
+	var my_hand: Array = state.get("my_hand", [])
+
+	var can_draw := _can_draw(state)
+	var needs_draw := _needs_draw(state)
 
 	# Table center glow & animated turn-direction arrows
 	_table_bg.set_accent_tint(active_color_obj)
@@ -1047,7 +1109,7 @@ func apply_state(state: Dictionary) -> void:
 	_dir_lbl.text = "↻ CW" if dir == 1 else "↺ CCW"
 	_dir_badge.add_theme_stylebox_override("panel", ThemeManager.make_button_box(
 		ThemeManager.BTN_BLUE if dir == 1 else ThemeManager.BTN_PURPLE,
-		ThemeManager.INK_DARK, 16, 3, 4
+		ThemeManager.INK_DARK, 14, 3, 4
 	))
 
 	var t_limit := int(rules.get("turn_timer", 0))
@@ -1056,16 +1118,16 @@ func apply_state(state: Dictionary) -> void:
 		var secs := int(ceil(float(state.get("turn_time_left", 0.0))))
 		_timer_lbl.text = "⏱ %ds" % secs
 		var t_bg := ThemeManager.BTN_RED if secs <= 3 else ThemeManager.BTN_YELLOW
-		_timer_badge.add_theme_stylebox_override("panel", ThemeManager.make_button_box(t_bg, ThemeManager.INK_DARK, 18, 3, 4))
+		_timer_badge.add_theme_stylebox_override("panel", ThemeManager.make_button_box(t_bg, ThemeManager.INK_DARK, 16, 3, 4))
 	else:
 		_timer_badge.visible = false
 
 	# Active Color Glossy Orb
-	var orb_sb := ThemeManager.make_button_box(active_color_obj, ThemeManager.INK_DARK, 36, 4, 4)
-	orb_sb.content_margin_left = 4
-	orb_sb.content_margin_right = 4
-	orb_sb.content_margin_top = 4
-	orb_sb.content_margin_bottom = 6
+	var orb_sb := ThemeManager.make_button_box(active_color_obj, ThemeManager.INK_DARK, 30, 4, 4)
+	orb_sb.content_margin_left = 3
+	orb_sb.content_margin_right = 3
+	orb_sb.content_margin_top = 3
+	orb_sb.content_margin_bottom = 5
 	_color_orb.add_theme_stylebox_override("panel", orb_sb)
 	_color_lbl.text = active_col.to_upper()
 
@@ -1101,63 +1163,80 @@ func apply_state(state: Dictionary) -> void:
 			"Stack a draw card or tap DRAW!" if stk_mode != "off" else "Tap DRAW to take %d!" % pending_draw
 		]
 
-	# Draw Deck & Discard Pile
-	var can_draw := is_my_turn and (not bool(state.get("drew_this_turn", false))) and (not game_over)
+	# Draw Deck + Pointing Arrow UX Helper + Discard Pile
+	_draw_arrow.visible = needs_draw
+	_draw_hint_panel.visible = needs_draw
+	if needs_draw:
+		_draw_hint_lbl.text = (
+			"CANNOT STACK — TAP DECK TO TAKE +%d!" % pending_draw
+			if pending_draw > 0
+			else "NO MATCHING CARDS — TAP DECK TO DRAW!"
+		)
+
 	_draw_card_view.configure({
 		"card_back": true,
 		"deck_stack": true,
+		"urgent_draw": needs_draw,
 		"deck_count_text": str(int(state.get("deck_count", 0))),
 		"playable": can_draw,
-		"min_size": Vector2(102, 144),
+		"min_size": Vector2(86, 122),
 	})
 	_draw_pill_btn.disabled = not can_draw
-	_draw_pill_btn.text = "TAKE +%d" % pending_draw if (pending_draw > 0 and can_draw) else "DRAW"
-	ThemeManager.style_accent_button(
-		_draw_pill_btn,
-		ThemeManager.BTN_RED if (pending_draw > 0 and can_draw) else (ThemeManager.BTN_YELLOW if can_draw else ThemeManager.TABLE_WOOD_LIGHT),
-		ThemeManager.INK_DARK if (can_draw and pending_draw == 0) else Color.WHITE
-	)
+	if pending_draw > 0 and can_draw:
+		_draw_pill_btn.text = "TAKE +%d!" % pending_draw
+		ThemeManager.style_accent_button(_draw_pill_btn, ThemeManager.BTN_RED, Color.WHITE)
+	elif needs_draw:
+		_draw_pill_btn.text = "TAP DRAW!"
+		ThemeManager.style_accent_button(_draw_pill_btn, ThemeManager.BTN_GREEN, Color.WHITE)
+	elif can_draw:
+		_draw_pill_btn.text = "DRAW"
+		ThemeManager.style_accent_button(_draw_pill_btn, ThemeManager.BTN_YELLOW, ThemeManager.INK_DARK)
+	else:
+		_draw_pill_btn.text = "DRAW"
+		ThemeManager.style_accent_button(_draw_pill_btn, ThemeManager.TABLE_WOOD_LIGHT, Color.WHITE)
 
 	var top: Dictionary = state.get("top_card", {"color": "Red", "value": "0"}).duplicate(true)
 	top["display_color"] = active_col if str(top["color"]) == "Wild" else str(top["color"])
 	top["playable"] = false
 	top["table_card"] = true
-	top["min_size"] = Vector2(102, 144)
+	top["min_size"] = Vector2(86, 122)
 	_discard_card_view.configure(top)
 
 	_log_label.text = str(state.get("log_line", ""))
+	_log_panel.visible = not needs_draw
 	_pass_btn.visible = is_my_turn and bool(state.get("drew_this_turn", false)) and (not game_over)
 
 	# Bottom Local Player Banner & Starburst UNO! Button
-	var my_hand: Array = state.get("my_hand", [])
 	var my_name := str(local_player.get("name", get_player_name(local_peer_id)))
 	var my_col := str(local_player.get("color", "#FF6B9D"))
+	var my_avatar_id := int(local_player.get("avatar_id", NetworkManager.local_avatar_id))
 	var my_team := str(local_player.get("team", ""))
 	var team_suffix := (" [TEAM %s]" % my_team) if not my_team.is_empty() else ""
 
 	_local_avatar.configure({
 		"name": my_name,
 		"color": my_col,
+		"avatar_id": my_avatar_id,
 		"is_host": bool(local_player.get("is_host", local_peer_id == 1)),
 		"is_turn": is_my_turn,
 		"eliminated": bool(local_player.get("eliminated", false)),
-		"diameter": 42.0,
+		"diameter": 38.0,
 	})
 	var banner_bg := ThemeManager.BTN_ORANGE if is_my_turn else ThemeManager.CREAM_CARD
 	var banner_border := ThemeManager.BTN_YELLOW if is_my_turn else ThemeManager.INK_DARK
-	var lb_sb := ThemeManager.make_button_box(banner_bg, banner_border, 22, 3, 4)
-	lb_sb.content_margin_left = 10
-	lb_sb.content_margin_right = 20
-	lb_sb.content_margin_top = 4
-	lb_sb.content_margin_bottom = 6
+	var lb_sb := ThemeManager.make_button_box(banner_bg, banner_border, 20, 3, 4)
+	lb_sb.content_margin_left = 8
+	lb_sb.content_margin_right = 16
+	lb_sb.content_margin_top = 3
+	lb_sb.content_margin_bottom = 5
 	_local_banner.add_theme_stylebox_override("panel", lb_sb)
 
 	if is_my_turn:
 		_local_name_lbl.text = "%s%s • YOUR TURN!" % [my_name.to_upper(), team_suffix]
-		ThemeManager.style_comic_label(_local_name_lbl, 17, Color.WHITE, 4)
+		ThemeManager.style_comic_label(_local_name_lbl, 15, Color.WHITE, 4)
 	else:
 		_local_name_lbl.text = "%s%s (%d CARDS)" % [my_name.to_upper(), team_suffix, my_hand.size()]
-		ThemeManager.style_comic_label(_local_name_lbl, 16, ThemeManager.INK_DARK, 0)
+		ThemeManager.style_comic_label(_local_name_lbl, 14, ThemeManager.INK_DARK, 0)
 
 	_uno_starburst_btn.set_active(bool(state.get("can_call_uno", false)))
 
@@ -1238,11 +1317,12 @@ func _build_opponent_seat(p: Dictionary, side: String, is_catchable: bool) -> Co
 	var uno_safe := bool(p.get("uno_safe", false))
 	var team_str := str(p.get("team", ""))
 	var compact := side == "top" and _seat_top_box.get_child_count() >= 1
+	var is_bot_p := bool(p.get("is_bot", false))
 
 	# Profile badge block (Avatar + Name Pill + Optional UNO / CATCH!)
 	var badge_col := VBoxContainer.new()
 	badge_col.alignment = BoxContainer.ALIGNMENT_CENTER
-	badge_col.add_theme_constant_override("separation", 4)
+	badge_col.add_theme_constant_override("separation", 3)
 
 	var av_wrap := CenterContainer.new()
 	av_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1252,21 +1332,22 @@ func _build_opponent_seat(p: Dictionary, side: String, is_catchable: bool) -> Co
 	av.configure({
 		"name": pname,
 		"color": str(p.get("color", "#2398F2")),
-		"is_bot": bool(p.get("is_bot", false)),
+		"avatar_id": int(p.get("avatar_id", 5 if is_bot_p else 0)),
+		"is_bot": is_bot_p,
 		"is_host": bool(p.get("is_host", false)),
 		"is_turn": is_turn,
 		"eliminated": elim,
 		"card_count": 0 if elim else cnt,
-		"diameter": 54.0 if not compact else 46.0,
+		"diameter": 46.0 if not compact else 40.0,
 	})
 	av_wrap.add_child(av)
 
 	var name_pill := PanelContainer.new()
 	name_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var np_bg := ThemeManager.BTN_YELLOW if is_turn else (Color("#CFD8E3") if elim else ThemeManager.CREAM_CARD)
-	var np_sb := ThemeManager.make_panel_box(np_bg, ThemeManager.INK_DARK, 12, 2, 3)
-	np_sb.content_margin_left = 10
-	np_sb.content_margin_right = 10
+	var np_sb := ThemeManager.make_panel_box(np_bg, ThemeManager.INK_DARK, 11, 2, 2)
+	np_sb.content_margin_left = 8
+	np_sb.content_margin_right = 8
 	name_pill.add_theme_stylebox_override("panel", np_sb)
 	badge_col.add_child(name_pill)
 
@@ -1274,7 +1355,7 @@ func _build_opponent_seat(p: Dictionary, side: String, is_catchable: bool) -> Co
 	var nlbl := Label.new()
 	nlbl.text = "%s%s%s" % [pname.to_upper(), team_tag, " (OUT)" if elim else ""]
 	nlbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	ThemeManager.style_comic_label(nlbl, 13, ThemeManager.INK_DARK, 0)
+	ThemeManager.style_comic_label(nlbl, 12, ThemeManager.INK_DARK, 0)
 	name_pill.add_child(nlbl)
 
 	# UNO! comic alert tag or clickable CATCH! +2 button
@@ -1284,8 +1365,8 @@ func _build_opponent_seat(p: Dictionary, side: String, is_catchable: bool) -> Co
 	if is_catchable:
 		var catch_btn := Button.new()
 		catch_btn.text = "CATCH! +2"
-		catch_btn.custom_minimum_size = Vector2(106, 32)
-		catch_btn.add_theme_font_size_override("font_size", 13)
+		catch_btn.custom_minimum_size = Vector2(96, 30)
+		catch_btn.add_theme_font_size_override("font_size", 12)
 		ThemeManager.style_accent_button(catch_btn, ThemeManager.BTN_RED, Color.WHITE)
 		catch_btn.pressed.connect(func(): send_action({"type": "catch_uno", "target_pid": pid}))
 		badge_col.add_child(catch_btn)
@@ -1297,12 +1378,11 @@ func _build_opponent_seat(p: Dictionary, side: String, is_catchable: bool) -> Co
 		var v := VBoxContainer.new()
 		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		v.alignment = BoxContainer.ALIGNMENT_CENTER
-		v.add_theme_constant_override("separation", 4)
-		# Compact horizontal top avatar + name header above fanned cards
+		v.add_theme_constant_override("separation", 3)
 		var top_hdr := HBoxContainer.new()
 		top_hdr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		top_hdr.alignment = BoxContainer.ALIGNMENT_CENTER
-		top_hdr.add_theme_constant_override("separation", 8)
+		top_hdr.add_theme_constant_override("separation", 6)
 		v.add_child(top_hdr)
 		top_hdr.add_child(badge_col)
 		v.add_child(fan)
@@ -1311,7 +1391,7 @@ func _build_opponent_seat(p: Dictionary, side: String, is_catchable: bool) -> Co
 	var h := HBoxContainer.new()
 	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	h.alignment = BoxContainer.ALIGNMENT_CENTER
-	h.add_theme_constant_override("separation", 8)
+	h.add_theme_constant_override("separation", 6)
 	if side == "left":
 		h.add_child(badge_col)
 		h.add_child(fan)
@@ -1327,41 +1407,41 @@ func _build_opponent_card_fan(card_count: int, side: String) -> Control:
 	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	if side == "top":
-		holder.custom_minimum_size = Vector2(180, 68)
+		holder.custom_minimum_size = Vector2(150, 56)
 		if shown <= 0:
 			return holder
-		var cw := 44.0
-		var ch := 62.0
-		var step := minf(26.0, 128.0 / maxf(1.0, float(shown - 1))) if shown > 1 else 0.0
+		var cw := 36.0
+		var ch := 52.0
+		var step := minf(22.0, 108.0 / maxf(1.0, float(shown - 1))) if shown > 1 else 0.0
 		var total_w := cw + step * float(shown - 1)
-		var start_x := (180.0 - total_w) * 0.5
+		var start_x := (150.0 - total_w) * 0.5
 		var mid := float(shown - 1) * 0.5
 		for i in range(shown):
 			var c := UnoCardView.new()
 			c.configure({"mini_back": true, "min_size": Vector2(cw, ch)})
 			var d := float(i) - mid
-			c.position = Vector2(start_x + float(i) * step, 2.0 + absf(d) * 2.5)
+			c.position = Vector2(start_x + float(i) * step, 1.0 + absf(d) * 2.0)
 			c.pivot_offset = Vector2(cw * 0.5, ch * 0.5)
 			c.rotation_degrees = d * 6.0
 			holder.add_child(c)
 		return holder
 
 	# Left & Right seats: vertical angled card fan
-	holder.custom_minimum_size = Vector2(88, 170)
+	holder.custom_minimum_size = Vector2(74, 140)
 	if shown <= 0:
 		return holder
-	var cw_v := 44.0
-	var ch_v := 62.0
-	var step_y := minf(22.0, 108.0 / maxf(1.0, float(shown - 1))) if shown > 1 else 0.0
+	var cw_v := 36.0
+	var ch_v := 52.0
+	var step_y := minf(18.0, 88.0 / maxf(1.0, float(shown - 1))) if shown > 1 else 0.0
 	var total_h := ch_v + step_y * float(shown - 1)
-	var start_y := (170.0 - total_h) * 0.5
+	var start_y := (140.0 - total_h) * 0.5
 	var mid_v := float(shown - 1) * 0.5
 	for i in range(shown):
 		var c := UnoCardView.new()
 		c.configure({"mini_back": true, "min_size": Vector2(cw_v, ch_v)})
 		var d := float(i) - mid_v
 		var base_rot := 84.0 if side == "left" else -84.0
-		var arc_x := (22.0 - absf(d) * 3.0) if side == "left" else (22.0 + absf(d) * 3.0)
+		var arc_x := (18.0 - absf(d) * 2.5) if side == "left" else (18.0 + absf(d) * 2.5)
 		c.position = Vector2(arc_x, start_y + float(i) * step_y)
 		c.pivot_offset = Vector2(cw_v * 0.5, ch_v * 0.5)
 		c.rotation_degrees = base_rot + d * (6.5 if side == "left" else -6.5)
@@ -1374,7 +1454,7 @@ func _rebuild_local_hand_fan() -> void:
 	for c in _cached_hand_cards:
 		var cv := UnoCardView.new()
 		var c_cfg: Dictionary = c.duplicate(true)
-		c_cfg["min_size"] = Vector2(104, 148)
+		c_cfg["min_size"] = Vector2(88, 126)
 		cv.configure(c_cfg)
 		cv.card_pressed.connect(_on_hand_card_tapped)
 		_hand_fan_stage.add_child(cv)
@@ -1389,22 +1469,22 @@ func _layout_local_hand_fan() -> void:
 	var stage_w := _hand_fan_stage.size.x
 	var stage_h := _hand_fan_stage.size.y
 	if stage_w < 100.0:
-		stage_w = 960.0
-	if stage_h < 80.0:
-		stage_h = 210.0
+		stage_w = 800.0
+	if stage_h < 70.0:
+		stage_h = 172.0
 
-	var cw := 104.0
-	var ch := 148.0
+	var cw := 88.0
+	var ch := 126.0
 	if n > 11:
-		cw = 90.0
-		ch = 128.0
+		cw = 76.0
+		ch = 108.0
 
-	var max_span := stage_w - cw - 24.0
+	var max_span := stage_w - cw - 18.0
 	var step := minf(cw * 0.78, max_span / maxf(1.0, float(n - 1))) if n > 1 else 0.0
 	var total_w := cw + step * float(n - 1)
 	var start_x := (stage_w - total_w) * 0.5
 	var mid := float(n - 1) * 0.5
-	var base_y := maxf(24.0, stage_h - ch - 18.0)
+	var base_y := maxf(20.0, stage_h - ch - 12.0)
 
 	for i in range(n):
 		var cv := cards[i] as UnoCardView
@@ -1412,8 +1492,8 @@ func _layout_local_hand_fan() -> void:
 			continue
 		var norm := (float(i) - mid) / maxf(1.0, mid) if n > 1 else 0.0
 		var playable := bool(cv.card_data.get("playable", false))
-		var arc_drop := norm * norm * 16.0
-		var lift := -18.0 if playable else 0.0
+		var arc_drop := norm * norm * 14.0
+		var lift := -15.0 if playable else 0.0
 		cv.custom_minimum_size = Vector2(cw, ch)
 		cv.size = Vector2(cw, ch)
 		cv.pivot_offset = Vector2(cw * 0.5, ch * 0.65)

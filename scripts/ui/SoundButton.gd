@@ -8,9 +8,9 @@ var _save_timer: Timer
 
 func _ready() -> void:
 	text = "SOUND"
-	custom_minimum_size = Vector2(104, 46)
+	custom_minimum_size = Vector2(88, 42)
 	ThemeManager.style_accent_button(self, ThemeManager.BTN_PURPLE)
-	add_theme_font_size_override("font_size", 16)
+	add_theme_font_size_override("font_size", 14)
 	pressed.connect(_open)
 	_save_timer = Timer.new()
 	_save_timer.one_shot = true

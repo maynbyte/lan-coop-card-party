@@ -18,11 +18,12 @@ const GAME_PORT := 42424
 const MAX_PLAYERS := 8
 
 var local_player_name: String = "Player"
-var local_avatar_color: String = "#4DABF7"
+var local_avatar_color: String = "#FF6B9D"
+var local_avatar_id: int = 0
 var room_name: String = "UNO! Party"
 var menu_style_id: String = "cartoon" # "cartoon" | "sunset" | "night"
 
-var players: Dictionary = {} # peer_id (int, negative for bots) -> {id, name, color, ready, is_bot}
+var players: Dictionary = {} # peer_id (int, negative for bots) -> {id, name, color, avatar_id, ready, is_bot}
 var selected_mode_id: String = "uno"
 var game_settings: Dictionary = UnoSettings.get_default()
 var in_game: bool = false
@@ -48,10 +49,12 @@ func get_local_peer_id() -> int:
 	return multiplayer.get_unique_id()
 
 
-func set_local_profile(p_name: String, color_hex: String) -> void:
+func set_local_profile(p_name: String, color_hex: String, avatar_id: int = -1) -> void:
 	var cleaned := p_name.strip_edges()
 	local_player_name = cleaned if not cleaned.is_empty() else "Player"
 	local_avatar_color = color_hex
+	if avatar_id >= 0:
+		local_avatar_id = avatar_id % CartoonAvatar.AVATAR_COUNT
 
 
 func host_room(p_room_name: String = "", port: int = GAME_PORT) -> int:
@@ -75,6 +78,7 @@ func host_room(p_room_name: String = "", port: int = GAME_PORT) -> int:
 		"id": 1,
 		"name": local_player_name,
 		"color": local_avatar_color,
+		"avatar_id": local_avatar_id,
 		"ready": true,
 		"is_bot": false,
 	}
@@ -140,6 +144,7 @@ func add_bot() -> void:
 		"id": bot_id,
 		"name": bot_names[idx],
 		"color": ThemeManager.AVATAR_COLORS[color_idx],
+		"avatar_id": 5,
 		"ready": true,
 		"is_bot": true,
 	}
@@ -312,7 +317,7 @@ func _on_peer_disconnected(peer_id: int) -> void:
 
 
 func _on_connected_to_server() -> void:
-	rpc_id(1, "rpc_register_player", local_player_name, local_avatar_color)
+	rpc_id(1, "rpc_register_player", local_player_name, local_avatar_color, local_avatar_id)
 	connection_succeeded.emit()
 
 
@@ -329,7 +334,7 @@ func _on_server_disconnected() -> void:
 # --- RPCs ---
 
 @rpc("any_peer", "reliable")
-func rpc_register_player(p_name: String, color_hex: String) -> void:
+func rpc_register_player(p_name: String, color_hex: String, avatar_id: int = 0) -> void:
 	if not is_host():
 		return
 	var sender_id := multiplayer.get_remote_sender_id()
@@ -343,6 +348,7 @@ func rpc_register_player(p_name: String, color_hex: String) -> void:
 		"id": sender_id,
 		"name": cleaned.left(18),
 		"color": color_hex,
+		"avatar_id": clampi(avatar_id, 0, CartoonAvatar.AVATAR_COUNT - 1),
 		"ready": false,
 		"is_bot": false,
 	}
