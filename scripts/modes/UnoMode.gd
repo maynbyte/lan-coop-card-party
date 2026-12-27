@@ -40,6 +40,8 @@ var _pending_draw: int = 0
 var _pending_draw_tier: int = 0 # 2, 4, 6, 10
 var _drew_this_turn: bool = false
 var _turn_time_left: float = 0.0
+var _match_time_left: float = 180.0
+var _final_minute_announced: bool = false
 var _timer_sync_accum: float = 0.0
 var _log_line: String = "Match color or symbol to play!"
 var _game_over: bool = false
@@ -61,11 +63,12 @@ var _seat_side_by_pid: Dictionary = {} # pid -> "bottom" | "left" | "top" | "rig
 var _avatar_by_pid: Dictionary = {} # pid -> CartoonAvatar for seat-targeted VFX
 var _skip_flash_until_by_pid: Dictionary = {} # pid -> msec timestamp for persistent skip 🚫 flash
 var _emote_cooldown_until: int = 0
-var _match_elapsed: float = 0.0
+var _client_match_time_left: float = 180.0
 
 # UI Nodes (Cartoony Island Globe Arena 4-Player Landscape Card Table)
 var _table_bg: CartoonBackground
 var _top_right_hud: HBoxContainer
+var _match_clock_panel: PanelContainer
 var _match_clock_lbl: Label
 var _dir_badge: PanelContainer
 var _dir_lbl: Label
@@ -122,10 +125,28 @@ var _cached_hand_cards: Array = []
 
 
 func _process(delta: float) -> void:
+	super._process(delta)
 	if _match_clock_lbl != null and not bool(latest_state.get("game_over", false)):
-		_match_elapsed += delta
-		var total_sec := int(_match_elapsed)
-		_match_clock_lbl.text = "⏱ %02d:%02d" % [total_sec / 60, total_sec % 60]
+		if _client_match_time_left > 0.0:
+			_client_match_time_left = maxf(0.0, _client_match_time_left - delta)
+			_update_match_clock_label(_client_match_time_left, _client_match_time_left <= 60.0)
+
+
+func _update_match_clock_label(time_left: float, final_minute: bool) -> void:
+	if _match_clock_lbl == null or _match_clock_panel == null:
+		return
+	var secs := maxi(0, int(ceil(time_left)))
+	_match_clock_lbl.text = ("🔥 %02d:%02d" % [secs / 60, secs % 60]) if final_minute else ("⏱ %02d:%02d" % [secs / 60, secs % 60])
+	var clk_sb: StyleBoxFlat
+	if final_minute:
+		clk_sb = ThemeManager.make_button_box(ThemeManager.BTN_RED, ThemeManager.BTN_YELLOW, 16, 3, 4)
+		ThemeManager.style_comic_label(_match_clock_lbl, 14, Color("#FFE066"), 4)
+	else:
+		clk_sb = ThemeManager.make_panel_box(Color(0.08, 0.22, 0.42, 0.56), Color(1, 1, 1, 0.65), 16, 2, 4)
+		ThemeManager.style_comic_label(_match_clock_lbl, 14, Color("#FFE066"), 4)
+	clk_sb.content_margin_left = 10
+	clk_sb.content_margin_right = 12
+	_match_clock_panel.add_theme_stylebox_override("panel", clk_sb)
 
 
 func _exit_tree() -> void:
@@ -154,7 +175,7 @@ func _build_ui() -> void:
 	_table_bg.style_mode = "table"
 	add_child(_table_bg)
 
-	# --- TOP-LEFT FLOATING HUD (Golden Match Clock + Direction + Shot Clock, matching reference!) ---
+	# --- TOP-LEFT FLOATING HUD (Dying Match Clock + Direction + 10s/5s Turn Clock) ---
 	_top_right_hud = HBoxContainer.new()
 	_top_right_hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_top_right_hud.anchor_left = 0.0
@@ -162,24 +183,20 @@ func _build_ui() -> void:
 	_top_right_hud.anchor_top = 0.0
 	_top_right_hud.anchor_bottom = 0.0
 	_top_right_hud.offset_left = 14
-	_top_right_hud.offset_right = 310
+	_top_right_hud.offset_right = 340
 	_top_right_hud.offset_top = 10
 	_top_right_hud.offset_bottom = 46
 	_top_right_hud.alignment = BoxContainer.ALIGNMENT_BEGIN
 	_top_right_hud.add_theme_constant_override("separation", 6)
 	add_child(_top_right_hud)
 
-	var clock_pill := PanelContainer.new()
-	clock_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var clk_sb := ThemeManager.make_panel_box(Color(0.08, 0.22, 0.42, 0.56), Color(1, 1, 1, 0.65), 16, 2, 4)
-	clk_sb.content_margin_left = 10
-	clk_sb.content_margin_right = 12
-	clock_pill.add_theme_stylebox_override("panel", clk_sb)
+	_match_clock_panel = PanelContainer.new()
+	_match_clock_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_match_clock_lbl = Label.new()
-	_match_clock_lbl.text = "⏱ 00:00"
-	ThemeManager.style_comic_label(_match_clock_lbl, 14, Color("#FFE066"), 4)
-	clock_pill.add_child(_match_clock_lbl)
-	_top_right_hud.add_child(clock_pill)
+	_match_clock_lbl.text = "⏱ 03:00"
+	_match_clock_panel.add_child(_match_clock_lbl)
+	_update_match_clock_label(180.0, false)
+	_top_right_hud.add_child(_match_clock_panel)
 
 	_dir_badge = PanelContainer.new()
 	_dir_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -200,36 +217,36 @@ func _build_ui() -> void:
 	_timer_badge.add_child(_timer_lbl)
 	_top_right_hud.add_child(_timer_badge)
 
-	# --- RAIL-SEATED OPPONENTS (Seated First-Person POV) ---
-	# Top Opponent straddling top wooden rail
+	# --- ISLAND RIM OPPONENTS ---
+	# Top Opponent on upper island edge
 	_seat_top_box = HBoxContainer.new()
 	_seat_top_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_seat_top_box.anchor_left = 0.24
-	_seat_top_box.anchor_right = 0.76
-	_seat_top_box.anchor_top = 0.004
-	_seat_top_box.anchor_bottom = 0.255
+	_seat_top_box.anchor_left = 0.28
+	_seat_top_box.anchor_right = 0.74
+	_seat_top_box.anchor_top = 0.006
+	_seat_top_box.anchor_bottom = 0.245
 	_seat_top_box.alignment = BoxContainer.ALIGNMENT_CENTER
 	_seat_top_box.add_theme_constant_override("separation", 20)
 	add_child(_seat_top_box)
 
-	# Left Opponent straddling left angled wooden rail
+	# Left Opponent seated cleanly at island equator (well below upper-left Draw Deck!)
 	_seat_left_box = VBoxContainer.new()
 	_seat_left_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_seat_left_box.anchor_left = 0.008
 	_seat_left_box.anchor_right = 0.25
-	_seat_left_box.anchor_top = 0.14
-	_seat_left_box.anchor_bottom = 0.65
+	_seat_left_box.anchor_top = 0.34
+	_seat_left_box.anchor_bottom = 0.78
 	_seat_left_box.alignment = BoxContainer.ALIGNMENT_CENTER
 	_seat_left_box.add_theme_constant_override("separation", 8)
 	add_child(_seat_left_box)
 
-	# Right Opponent straddling right angled wooden rail
+	# Right Opponent seated cleanly at island equator
 	_seat_right_box = VBoxContainer.new()
 	_seat_right_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_seat_right_box.anchor_left = 0.75
 	_seat_right_box.anchor_right = 0.992
-	_seat_right_box.anchor_top = 0.14
-	_seat_right_box.anchor_bottom = 0.65
+	_seat_right_box.anchor_top = 0.34
+	_seat_right_box.anchor_bottom = 0.78
 	_seat_right_box.alignment = BoxContainer.ALIGNMENT_CENTER
 	_seat_right_box.add_theme_constant_override("separation", 8)
 	add_child(_seat_right_box)
@@ -348,49 +365,49 @@ func _build_ui() -> void:
 	_pass_btn.pressed.connect(func(): send_action({"type": "pass_turn"}))
 	feed_row.add_child(_pass_btn)
 
-	# --- UPPER-LEFT ISLAND RIM: ANGLED 3D DRAW DECK + FLOATING GOLDEN CRYSTAL POINTER ---
+	# --- UPPER-LEFT ISLAND SHOULDER: ANGLED 3D DRAW DECK + FLOATING GOLDEN CRYSTAL POINTER ---
 	_draw_deck_corner = HBoxContainer.new()
 	_draw_deck_corner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_draw_deck_corner.anchor_left = 0.0
 	_draw_deck_corner.anchor_right = 0.0
 	_draw_deck_corner.anchor_top = 0.0
 	_draw_deck_corner.anchor_bottom = 0.0
-	_draw_deck_corner.offset_left = 108
-	_draw_deck_corner.offset_right = 216
-	_draw_deck_corner.offset_top = 56
-	_draw_deck_corner.offset_bottom = 200
+	_draw_deck_corner.offset_left = 166
+	_draw_deck_corner.offset_right = 248
+	_draw_deck_corner.offset_top = 48
+	_draw_deck_corner.offset_bottom = 166
 	_draw_deck_corner.alignment = BoxContainer.ALIGNMENT_CENTER
 	_draw_deck_corner.z_index = 28
 	add_child(_draw_deck_corner)
 
 	var draw_col := VBoxContainer.new()
 	draw_col.alignment = BoxContainer.ALIGNMENT_CENTER
-	draw_col.add_theme_constant_override("separation", 4)
+	draw_col.add_theme_constant_override("separation", 3)
 	_draw_deck_corner.add_child(draw_col)
 
 	var draw_deck_anchor := Control.new()
-	draw_deck_anchor.custom_minimum_size = Vector2(72, 100)
+	draw_deck_anchor.custom_minimum_size = Vector2(62, 86)
 	draw_col.add_child(draw_deck_anchor)
 
 	_draw_card_view = UnoCardView.new()
 	_draw_card_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_draw_card_view.pivot_offset = Vector2(36, 50)
-	_draw_card_view.rotation_degrees = -22.0
+	_draw_card_view.pivot_offset = Vector2(31, 43)
+	_draw_card_view.rotation_degrees = -20.0
 	_draw_card_view.card_pressed.connect(func(_d: Dictionary): send_action({"type": "draw_card"}))
 	draw_deck_anchor.add_child(_draw_card_view)
 
 	# Floating golden 3D crystal pointer hovering directly above the angled Draw Deck!
 	_draw_arrow = DrawArrowPointer.new()
 	_draw_arrow.visible = false
-	_draw_arrow.position = Vector2(2, -52)
-	_draw_arrow.size = Vector2(68, 74)
+	_draw_arrow.position = Vector2(-2, -52)
+	_draw_arrow.size = Vector2(66, 72)
 	_draw_arrow.z_index = 45
 	draw_deck_anchor.add_child(_draw_arrow)
 
 	_draw_pill_btn = Button.new()
 	_draw_pill_btn.text = "DRAW"
-	_draw_pill_btn.custom_minimum_size = Vector2(84, 28)
-	_draw_pill_btn.add_theme_font_size_override("font_size", 12)
+	_draw_pill_btn.custom_minimum_size = Vector2(72, 24)
+	_draw_pill_btn.add_theme_font_size_override("font_size", 11)
 	ThemeManager.style_accent_button(_draw_pill_btn, ThemeManager.BTN_GREEN, Color.WHITE)
 	AudioManager.set_button_cue(_draw_pill_btn, "")
 	_draw_pill_btn.pressed.connect(func(): send_action({"type": "draw_card"}))
@@ -630,6 +647,8 @@ func host_start_game() -> void:
 	var starter := _pop_starter_card()
 	_discard.append(starter)
 	_active_color = str(starter["color"])
+	_match_time_left = float(int(_rules.get("match_timer", 180)))
+	_final_minute_announced = (_match_time_left > 0.0 and _match_time_left <= 60.0)
 	_reset_turn_timer()
 	_log_line = "UNO! Dealt %d cards each. %s goes first!" % [hand_size, get_player_name(_current_pid())]
 
@@ -722,9 +741,75 @@ func _advance_turn(steps: int = 1) -> void:
 	_reset_turn_timer()
 
 
+func _effective_turn_limit() -> int:
+	var base_limit := int(_rules.get("turn_timer", 10))
+	if base_limit <= 0:
+		return 0
+	var match_cfg := int(_rules.get("match_timer", 180))
+	if match_cfg > 0 and _match_time_left <= 60.0:
+		return mini(base_limit, 5)
+	return base_limit
+
+
 func _reset_turn_timer() -> void:
-	_turn_time_left = float(int(_rules.get("turn_timer", 0)))
+	_turn_time_left = float(_effective_turn_limit())
 	_timer_sync_accum = 0.0
+
+
+func _find_auto_play_index(pid: int) -> int:
+	var hand: Array = _hands.get(pid, [])
+	var wild_fallback := -1
+	for i in range(hand.size()):
+		var card: Dictionary = hand[i]
+		if bool(_can_play_card(pid, card)["ok"]):
+			if str(card.get("color", "")) != "Wild":
+				return i
+			if wild_fallback == -1:
+				wild_fallback = i
+	return wild_fallback
+
+
+func _handle_turn_timeout() -> void:
+	var cur := _current_pid()
+	var play_idx := _find_auto_play_index(cur)
+	if play_idx >= 0:
+		var card: Dictionary = _hands[cur][play_idx]
+		var pname := get_player_name(cur)
+		var chosen_color := _bot_pick_best_color(cur)
+		var swap_target := _bot_pick_swap_target(cur)
+		handle_action(cur, {
+			"type": "play_card",
+			"card_index": play_idx,
+			"chosen_color": chosen_color,
+			"swap_target_pid": swap_target,
+		})
+		if not _game_over:
+			_log_line = "⏱ Auto-played %s %s for %s!" % [
+				chosen_color if str(card["color"]) == "Wild" else str(card["color"]),
+				str(card["value"]),
+				pname,
+			]
+			sync_all_peers()
+		return
+
+	if _pending_draw > 0:
+		var taken := _pending_draw
+		_mark_sound("penalty")
+		_apply_take_pending_draw(cur, "Time up!")
+		_record_event("draw_card", cur, {"count": taken, "penalty": true})
+		sync_all_peers()
+	elif _drew_this_turn:
+		handle_action(cur, {"type": "pass_turn"})
+	else:
+		_mark_sound("draw")
+		_hands[cur].append_array(_draw_from_deck(1))
+		_uno_safe[cur] = false
+		_log_line = "⏱ Time up! %s had no playable card and drew 1." % get_player_name(cur)
+		_check_mercy_elimination(cur)
+		if not _game_over:
+			_advance_turn(1)
+		_record_event("draw_card", cur, {"count": 1, "penalty": false})
+		sync_all_peers()
 
 
 func _can_play_card(pid: int, card: Dictionary) -> Dictionary:
@@ -769,24 +854,39 @@ func _can_play_card(pid: int, card: Dictionary) -> Dictionary:
 func host_tick(delta: float) -> void:
 	if _game_over:
 		return
-	var limit := int(_rules.get("turn_timer", 0))
-	if limit <= 0:
+
+	var match_cfg := int(_rules.get("match_timer", 180))
+	var turn_cfg := int(_rules.get("turn_timer", 10))
+	if match_cfg <= 0 and turn_cfg <= 0:
 		return
-	_turn_time_left = maxf(0.0, _turn_time_left - delta)
-	if _turn_time_left <= 0.0:
-		_mark_sound("penalty" if _pending_draw > 0 else "draw")
-		var cur := _current_pid()
-		if _pending_draw > 0:
-			_apply_take_pending_draw(cur, "Time up!")
-		else:
-			_hands[cur].append_array(_draw_from_deck(1))
-			_uno_safe[cur] = false
-			_log_line = "⏱ Time up! %s drew 1 card." % get_player_name(cur)
-			_check_mercy_elimination(cur)
-			if not _game_over:
-				_advance_turn(1)
+
+	var force_sync := false
+	if match_cfg > 0:
+		_match_time_left = maxf(0.0, _match_time_left - delta)
+		if _match_time_left <= 60.0 and not _final_minute_announced:
+			_final_minute_announced = true
+			if turn_cfg > 0 and _turn_time_left > 5.0:
+				_turn_time_left = 5.0
+			_log_line = "🔥 FINAL MINUTE! Turn timer drops to 5 SECONDS!"
+			_record_event("final_minute", _current_pid(), {})
+			NetworkManager.broadcast_toast("🔥 FINAL MINUTE! 5s TURNS!", "#FF3B3B")
+			force_sync = true
+		if _match_time_left <= 0.0:
+			_declare_time_up_winner()
+			sync_all_peers()
+			return
+
+	if turn_cfg > 0:
+		_turn_time_left = maxf(0.0, _turn_time_left - delta)
+		if _turn_time_left <= 0.0:
+			_handle_turn_timeout()
+			return
+
+	if force_sync:
+		_timer_sync_accum = 0.0
 		sync_all_peers()
 		return
+
 	_timer_sync_accum += delta
 	if _timer_sync_accum >= 0.5:
 		_timer_sync_accum = 0.0
@@ -1182,6 +1282,61 @@ func _declare_winner(winner_pid: int) -> void:
 	_log_line = _winner_title
 
 
+func _hand_points(pid: int) -> int:
+	var pts := 0
+	for c in _hands.get(pid, []):
+		var v := str(c.get("value", "0"))
+		if v.is_valid_int():
+			pts += int(v)
+		elif str(c.get("color", "")) == "Wild":
+			pts += 50
+		else:
+			pts += 20
+	return pts
+
+
+func _declare_time_up_winner() -> void:
+	var actives := _active_player_ids()
+	if actives.is_empty():
+		_game_over = true
+		_winner_title = "TIME'S UP!"
+		_winner_subtitle = "Match ended!"
+		return
+	if bool(_rules.get("team_mode", false)):
+		var counts := {"A": 0, "B": 0}
+		var pts := {"A": 0, "B": 0}
+		var rep := {"A": 0, "B": 0}
+		for pid in actives:
+			var t := str(_teams.get(pid, "A"))
+			counts[t] = int(counts.get(t, 0)) + (_hands.get(pid, []) as Array).size()
+			pts[t] = int(pts.get(t, 0)) + _hand_points(pid)
+			if int(rep.get(t, 0)) == 0:
+				rep[t] = int(pid)
+		var win_team := "A" if (counts["A"] < counts["B"] or (counts["A"] == counts["B"] and pts["A"] <= pts["B"])) else "B"
+		_winner_pid = int(rep.get(win_team, actives[0]))
+		_game_over = true
+		_winner_title = "TIME'S UP! TEAM %s WINS!" % win_team
+		_winner_subtitle = "Fewest cards remaining (%d cards vs %d cards)!" % [counts[win_team], counts["B" if win_team == "A" else "A"]]
+		_log_line = _winner_title
+		return
+
+	var best_pid := int(actives[0])
+	var best_cnt: int = (_hands.get(best_pid, []) as Array).size()
+	var best_pts := _hand_points(best_pid)
+	for pid in actives:
+		var cnt: int = (_hands.get(pid, []) as Array).size()
+		var p := _hand_points(pid)
+		if cnt < best_cnt or (cnt == best_cnt and p < best_pts):
+			best_pid = int(pid)
+			best_cnt = cnt
+			best_pts = p
+	_winner_pid = best_pid
+	_game_over = true
+	_winner_title = "TIME'S UP! %s WINS!" % get_player_name(best_pid).to_upper()
+	_winner_subtitle = "Fewest cards left when the clock hit 00:00 (%d card%s)!" % [best_cnt, "" if best_cnt == 1 else "s"]
+	_log_line = _winner_title
+
+
 # --- Per-Peer State Serialization (Private Hands Never Leak!) ---
 
 func get_state_for_peer(peer_id: int) -> Dictionary:
@@ -1244,6 +1399,8 @@ func get_state_for_peer(peer_id: int) -> Dictionary:
 		"pending_draw": _pending_draw,
 		"drew_this_turn": _drew_this_turn,
 		"turn_time_left": _turn_time_left,
+		"match_time_left": _match_time_left,
+		"final_minute": int(_rules.get("match_timer", 180)) > 0 and _match_time_left <= 60.0,
 		"players": players_view,
 		"my_hand": my_hand_view,
 		"can_call_uno": can_call_uno,
@@ -1308,6 +1465,7 @@ func apply_state(state: Dictionary) -> void:
 	var game_over := bool(state.get("game_over", false))
 	var rules: Dictionary = state.get("rules", {})
 	var my_hand: Array = state.get("my_hand", [])
+	var final_minute := bool(state.get("final_minute", false))
 
 	var can_draw := _can_draw(state)
 	var needs_draw := _needs_draw(state)
@@ -1323,19 +1481,22 @@ func apply_state(state: Dictionary) -> void:
 	if not emotes_on:
 		_emote_tray.visible = false
 
-	# Top-Right HUD: Direction & Shot Clock
+	# Top-Left HUD: Dying Match Clock + Direction + 10s (or 5s Final-Minute) Turn Clock
+	_client_match_time_left = float(state.get("match_time_left", 0.0))
+	_update_match_clock_label(_client_match_time_left, final_minute)
+
 	_dir_lbl.text = "↻ CW" if dir == 1 else "↺ CCW"
 	_dir_badge.add_theme_stylebox_override("panel", ThemeManager.make_button_box(
 		ThemeManager.BTN_BLUE if dir == 1 else ThemeManager.BTN_PURPLE,
 		ThemeManager.INK_DARK, 14, 3, 4
 	))
 
-	var t_limit := int(rules.get("turn_timer", 0))
+	var t_limit := int(rules.get("turn_timer", 10))
 	if t_limit > 0 and not game_over:
 		_timer_badge.visible = true
 		var secs := int(ceil(float(state.get("turn_time_left", 0.0))))
-		_timer_lbl.text = "⏱ %ds" % secs
-		var t_bg := ThemeManager.BTN_RED if secs <= 3 else ThemeManager.BTN_YELLOW
+		_timer_lbl.text = ("⚡ %ds" % secs) if final_minute else ("⏱ %ds" % secs)
+		var t_bg := ThemeManager.BTN_RED if (secs <= 3 or final_minute) else ThemeManager.BTN_YELLOW
 		_timer_badge.add_theme_stylebox_override("panel", ThemeManager.make_button_box(t_bg, ThemeManager.INK_DARK, 16, 3, 4))
 	else:
 		_timer_badge.visible = false
@@ -1401,7 +1562,7 @@ func apply_state(state: Dictionary) -> void:
 		"urgent_draw": show_arrow,
 		"deck_count_text": str(int(state.get("deck_count", 0))),
 		"playable": can_draw,
-		"min_size": Vector2(72, 100),
+		"min_size": Vector2(62, 86),
 	})
 	_draw_pill_btn.disabled = not can_draw
 	if pending_draw > 0 and can_draw:
@@ -1834,7 +1995,7 @@ func _play_event_animation(ev: Dictionary) -> void:
 	if sz.x < 100.0 or sz.y < 100.0:
 		sz = Vector2(1024.0, 576.0)
 	var center_pos := Vector2(sz.x * 0.49, sz.y * 0.46)
-	var deck_pos := Vector2(148.0, 118.0)
+	var deck_pos := Vector2(204.0, 96.0)
 	var ev_type := str(ev.get("type", ""))
 	var actor_pid := int(ev.get("actor_pid", 1))
 	var actor_pos := _get_seat_anchor_pos(actor_pid)
@@ -1843,6 +2004,13 @@ func _play_event_animation(ev: Dictionary) -> void:
 	var victim_pos := _get_seat_anchor_pos(victim_pid) if victim_pid != 0 else center_pos
 
 	match ev_type:
+		"final_minute":
+			if AudioManager != null:
+				AudioManager.play("catch_alarm")
+			_spawn_shockwave(center_pos, Color("#FF2A4B"), false)
+			_spawn_comic_burst("🔥 FINAL MINUTE! 5s TURNS!", Color("#FFE066"), center_pos - Vector2(0, 44))
+			_micro_shake()
+
 		"play_card":
 			var card: Dictionary = ev.get("card", {})
 			var val := str(ev.get("value", ""))

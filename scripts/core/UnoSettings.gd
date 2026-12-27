@@ -19,7 +19,8 @@ const PRESETS := [
 			"uno_penalty": true,
 			"no_mercy_cards": false,
 			"mercy_limit": 0,
-			"turn_timer": 0,
+			"match_timer": 180,
+			"turn_timer": 10,
 			"team_mode": false,
 		},
 	},
@@ -39,7 +40,8 @@ const PRESETS := [
 			"uno_penalty": true,
 			"no_mercy_cards": false,
 			"mercy_limit": 0,
-			"turn_timer": 0,
+			"match_timer": 300,
+			"turn_timer": 10,
 			"team_mode": false,
 		},
 	},
@@ -59,7 +61,8 @@ const PRESETS := [
 			"uno_penalty": true,
 			"no_mercy_cards": false,
 			"mercy_limit": 0,
-			"turn_timer": 0,
+			"match_timer": 300,
+			"turn_timer": 10,
 			"team_mode": false,
 		},
 	},
@@ -79,16 +82,17 @@ const PRESETS := [
 			"uno_penalty": true,
 			"no_mercy_cards": true,
 			"mercy_limit": 25,
-			"turn_timer": 0,
+			"match_timer": 300,
+			"turn_timer": 10,
 			"team_mode": false,
 		},
 	},
 	{
 		"id": "speed_blitz",
 		"name": "Speed Blitz",
-		"badge": "10s TIMER",
+		"badge": "3m + 10s→5s",
 		"color": "#FB8C00",
-		"desc": "5 starting cards, 10-second shot clock, Jump-In enabled. Blink and you draw!",
+		"desc": "5 starting cards, 3-min dying clock, 10s turns (5s in final min!), Jump-In enabled!",
 		"rules": {
 			"preset_id": "speed_blitz",
 			"hand_size": 5,
@@ -99,6 +103,7 @@ const PRESETS := [
 			"uno_penalty": true,
 			"no_mercy_cards": false,
 			"mercy_limit": 0,
+			"match_timer": 180,
 			"turn_timer": 10,
 			"team_mode": false,
 		},
@@ -119,7 +124,8 @@ const PRESETS := [
 			"uno_penalty": true,
 			"no_mercy_cards": false,
 			"mercy_limit": 0,
-			"turn_timer": 0,
+			"match_timer": 300,
+			"turn_timer": 10,
 			"team_mode": true,
 		},
 	},
@@ -144,6 +150,12 @@ static func get_preset_rules(preset_id: String) -> Dictionary:
 static func format_summary_chips(rules: Dictionary) -> Array:
 	var chips: Array = []
 	chips.append("%d Cards" % int(rules.get("hand_size", 7)))
+	var mt := int(rules.get("match_timer", 180))
+	if mt > 0:
+		chips.append("%dm Match" % maxi(1, mt / 60))
+	var timer := int(rules.get("turn_timer", 10))
+	if timer > 0:
+		chips.append("%ds→5s Turn" % timer)
 	var stk := str(rules.get("stacking", "off"))
 	if stk == "same":
 		chips.append("Stack Same")
@@ -160,9 +172,6 @@ static func format_summary_chips(rules: Dictionary) -> Array:
 	var mercy := int(rules.get("mercy_limit", 0))
 	if mercy > 0:
 		chips.append("Mercy %d" % mercy)
-	var timer := int(rules.get("turn_timer", 0))
-	if timer > 0:
-		chips.append("%ds Turn" % timer)
 	if bool(rules.get("team_mode", false)):
 		chips.append("Team Co-Op")
 	if bool(rules.get("uno_penalty", true)):

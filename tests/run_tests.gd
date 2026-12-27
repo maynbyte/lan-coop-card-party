@@ -470,7 +470,10 @@ func _test_audio() -> void:
 
 	var mode := _spawn_uno("speed_blitz")
 	# Make this independent of whether the randomized opening hand can play.
-	mode._hands[1][0] = {"uid": 9899, "color": "Wild", "value": "WILD"}
+	mode._hands[1] = [
+		{"uid": 9899, "color": "Wild", "value": "WILD"},
+		{"uid": 9898, "color": "Red", "value": "5"},
+	]
 	var initial := mode.get_state_for_peer(1)
 	_assert(UnoMode.sound_changes({}, initial) == ["shuffle", "turn"], "Initial turn prompt for active player")
 	_assert(UnoMode.sound_changes({}, mode.get_state_for_peer(2)) == ["shuffle"], "No turn prompt for others")
@@ -483,12 +486,54 @@ func _test_audio() -> void:
 	_assert(UnoMode.sound_changes(timer, tick) == ["tick"], "Last three seconds tick")
 	mode.host_tick(0.5)
 	_assert(UnoMode.sound_changes(tick, mode.get_state_for_peer(1)).is_empty(), "No half-second double tick")
+	# Timeout when holding a playable card auto-plays that playable card!
 	mode.host_tick(2.5)
-	_assert(UnoMode.sound_changes(tick, mode.get_state_for_peer(1)) == ["draw"], "Timeout draw sounds once")
-	mode._hands[2][0] = {"uid": 9900, "color": "Wild", "value": "WILD"}
-	var before := mode.get_state_for_peer(1)
-	mode.handle_action(2, {"type": "play_card", "card_index": 0, "chosen_color": "Red"})
-	var after := mode.get_state_for_peer(1)
-	_assert(UnoMode.sound_changes(before, after) == ["flight", "wild"], "Remote Wild confirmed")
-	_assert(UnoMode.sound_changes(after, after).is_empty(), "Duplicate game state is silent")
+	var after_auto := mode.get_state_for_peer(1)
+	_assert(mode._hands[1].size() == 1 and mode._current_pid() == 2, "10s turn timeout auto-plays a playable card")
+	_assert(UnoMode.sound_changes(tick, after_auto) == ["flight", "wild"], "Timeout auto-play plays card flight & wild sound")
+
+	# Timeout when holding NO playable card draws 1 card cleanly
+	mode._discard.append({"uid": 9901, "color": "Blue", "value": "9"})
+	mode._active_color = "Blue"
+	mode._hands[2] = [{"uid": 9902, "color": "Red", "value": "2"}]
+	mode._turn_time_left = 2.0
+	var pre_stuck := mode.get_state_for_peer(1)
+	mode.host_tick(2.1)
+	_assert(mode._hands[2].size() == 2 and mode._current_pid() == 3, "Turn timeout draws 1 card when player has no playable card")
+	_assert(UnoMode.sound_changes(pre_stuck, mode.get_state_for_peer(1)) == ["draw"], "Timeout draw sounds once when stuck")
+
+	# Dying match timer: crossing below 1 minute switches turn timer from 10s -> 5s suspense!
+	mode._match_time_left = 61.0
+	mode._final_minute_announced = false
+	mode._turn_time_left = 10.0
+	mode.host_tick(1.5)
+	_assert(mode._final_minute_announced and mode._effective_turn_limit() == 5 and mode._turn_time_left <= 5.0, "Match timer under 1 minute switches turn timer from 10s to 5s suspense")
+	mode._reset_turn_timer()
+	_assert(is_equal_approx(mode._turn_time_left, 5.0), "Subsequent turns in final minute start at 5 seconds")
+
+	# Dying match timer hitting 00:00 declares the fewest-cards player winner!
+	mode._hands[1] = [{"uid": 9910, "color": "Red", "value": "1"}]
+	mode._hands[2] = [{"uid": 9911, "color": "Red", "value": "2"}, {"uid": 9912, "color": "Blue", "value": "3"}]
+	mode._hands[3] = [{"uid": 9913, "color": "Red", "value": "4"}, {"uid": 9914, "color": "Blue", "value": "5"}]
+	mode._hands[4] = [{"uid": 9915, "color": "Red", "value": "6"}, {"uid": 9916, "color": "Blue", "value": "7"}]
+	mode._match_time_left = 0.2
+	mode.host_tick(0.5)
+	_assert(mode._game_over and mode._winner_pid == 1 and mode._winner_title.begins_with("TIME'S UP!"), "Dying match timer hitting 00:00 crowns fewest-cards player")
 	mode.free()
+
+	# Regression test: Bot actually plays automatically via UnoMode._process(delta) (never frozen!)
+	var bot_roster := {
+		1: {"id": 1, "name": "Human", "color": "#FF6B9D", "ready": true, "is_bot": false},
+		-1: {"id": -1, "name": "Bot Ada", "color": "#4DABF7", "ready": true, "is_bot": true},
+	}
+	NetworkManager.game_settings = UnoSettings.get_preset_rules("classic")
+	var bot_mode: UnoMode = load("res://scripts/modes/UnoMode.gd").new()
+	add_child(bot_mode)
+	bot_mode.setup_mode(true, 1, bot_roster, [1, -1])
+	bot_mode._turn_idx = 1 # Bot Ada's turn
+	bot_mode._hands[-1] = [{"uid": 9950, "color": "Wild", "value": "WILD"}, {"uid": 9951, "color": "Red", "value": "3"}]
+	bot_mode._process(1.3)
+	_assert(bot_mode._current_pid() == 1 and bot_mode._hands[-1].size() == 1, "Bot plays automatically during _process() instead of freezing")
+	# Geometry sanity: upper-left Draw Deck bottom (y=166) stays cleanly above left opponent seat top (anchor 0.34 * 576 = 195.8)
+	_assert(bot_mode._draw_deck_corner.offset_bottom < 576.0 * bot_mode._seat_left_box.anchor_top, "Upper-left Draw Deck stays cleanly above left opponent avatar with no overlap")
+	bot_mode.free()

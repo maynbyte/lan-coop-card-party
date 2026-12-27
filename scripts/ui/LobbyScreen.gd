@@ -551,11 +551,12 @@ func _refresh_host_view(ordered: Array, pcount: int, rules: Dictionary, active_p
 		_rules_grid.remove_child(c)
 		c.queue_free()
 
+	_add_segment_rule_card("Match Timer", "Dying clock • Final 1m = 5s turns!", "match_timer", [180, 300, 600], ["3 min", "5 min", "10 min"])
+	_add_segment_rule_card("Turn Shot Clock", "Auto-plays a card at 0s (5s <1m)", "turn_timer", [10, 15, 0], ["10s", "15s", "Off"])
 	_add_segment_rule_card("Starting Cards", "Initial cards dealt per player", "hand_size", [5, 7, 10], ["5", "7", "10"])
 	_add_segment_rule_card("Draw Stacking", "Chain +2/+4 draw penalties", "stacking", ["off", "same", "escalating"], ["Off", "Same", "Any+"])
 	_add_toggle_rule_card("7-0 Hand Swap", "7 swaps hand, 0 rotates all", "seven_zero")
 	_add_toggle_rule_card("Jump-In Twins", "Play exact match out of turn", "jump_in")
-	_add_segment_rule_card("Turn Shot Clock", "Time limit per turn", "turn_timer", [0, 15, 10], ["Off", "15s", "10s"])
 	_add_toggle_rule_card("No Mercy Deck", "Adds +6, +10, Skip All, Dump", "no_mercy_cards")
 	_add_segment_rule_card("Draw When Stuck", "Cards drawn when no match", "draw_mode", ["draw_one", "draw_until"], ["Draw 1", "Until Match"])
 	_add_segment_rule_card("Mercy KO Limit", "Eliminate if hand hits limit", "mercy_limit", [0, 20, 25], ["Off", "20", "25"])
