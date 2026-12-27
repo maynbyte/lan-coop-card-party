@@ -5,6 +5,9 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-apk:
     runs-on: ubuntu-latest
@@ -49,3 +52,9 @@ jobs:
           name: lan-coop-card-party-apk
           path: build/lan-coop-card-party.apk
           retention-days: 30
+
+      - name: Attach APK to GitHub Release v1.0.0
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload v1.0.0 build/lan-coop-card-party.apk --clobber
