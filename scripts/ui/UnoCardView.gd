@@ -296,6 +296,8 @@ func _draw_wild_emblem(center: Vector2, rad: float) -> void:
 
 
 func _on_pressed() -> void:
+	if not card_data.get("card_back", false):
+		AudioManager.play("select")
 	pivot_offset = size * 0.5
 	var tw := create_tween()
 	tw.tween_property(self, "scale", Vector2(1.12, 1.12), 0.08).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)

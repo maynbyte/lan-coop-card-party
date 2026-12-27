@@ -184,6 +184,7 @@ func _build_ui() -> void:
 	var sp_r := Control.new()
 	sp_r.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top_bar.add_child(sp_r)
+	top_bar.add_child(SoundButton.new())
 
 	# Right: Theme Switcher Button
 	_theme_btn = Button.new()

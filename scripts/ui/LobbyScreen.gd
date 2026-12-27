@@ -117,6 +117,7 @@ func _build_ui() -> void:
 	var sp_r := Control.new()
 	sp_r.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top_row.add_child(sp_r)
+	top_row.add_child(SoundButton.new())
 
 	_add_bot_btn = Button.new()
 	_add_bot_btn.text = "+ ADD BOT"

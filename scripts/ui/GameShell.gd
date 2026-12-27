@@ -85,6 +85,7 @@ func _build_ui() -> void:
 	_mode_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_mode_pill.add_theme_stylebox_override("panel", ThemeManager.make_button_box(ThemeManager.BTN_RED, ThemeManager.INK_DARK, 15, 3, 4))
 	top_hud.add_child(_mode_pill)
+	top_hud.add_child(SoundButton.new())
 
 	_mode_title_label = Label.new()
 	_mode_title_label.text = "CLASSIC UNO!"
