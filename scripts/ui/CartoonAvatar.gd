@@ -20,6 +20,7 @@ var avatar_id: int = -1 # 0..5 explicit style, -1 auto from name / is_bot
 var is_bot_player: bool = false
 var is_host_player: bool = false
 var is_active_turn: bool = false
+var is_danger_alert: bool = false
 var is_eliminated: bool = false
 var is_selected: bool = false
 var card_count_badge: int = -1 # >= 0 displays top-right circular count pill
@@ -42,6 +43,7 @@ func configure(opts: Dictionary) -> void:
 		avatar_id = 5 if is_bot_player else (absi(player_name.hash()) % 5)
 	is_host_player = bool(opts.get("is_host", false))
 	is_active_turn = bool(opts.get("is_turn", false))
+	is_danger_alert = bool(opts.get("danger_alert", false))
 	is_eliminated = bool(opts.get("eliminated", false))
 	is_selected = bool(opts.get("selected", false))
 	card_count_badge = int(opts.get("card_count", -1))
@@ -52,8 +54,8 @@ func configure(opts: Dictionary) -> void:
 
 
 func _process(delta: float) -> void:
-	if is_active_turn or is_selected:
-		_pulse += delta * 4.5
+	if is_active_turn or is_selected or is_danger_alert:
+		_pulse += delta * (7.5 if is_danger_alert else 4.5)
 		queue_redraw()
 
 
@@ -72,8 +74,12 @@ func _draw() -> void:
 	var c := size * 0.5
 	var r := d * 0.43
 
-	# Golden pulsing active-turn or selected aura
-	if is_active_turn or is_selected:
+	# Pulsing red warning halo when player forgot UNO!, or golden active-turn/selected aura
+	if is_danger_alert:
+		var glow_r := r + 6.5 + sin(_pulse) * 3.0
+		draw_circle(c, glow_r + 4.0, Color(0.95, 0.2, 0.2, 0.48))
+		draw_circle(c, glow_r, Color("#FF4D4F"))
+	elif is_active_turn or is_selected:
 		var glow_r := r + 5.5 + sin(_pulse) * 2.0
 		draw_circle(c, glow_r + 2.5, Color(1.0, 0.85, 0.2, 0.35))
 		draw_circle(c, glow_r, Color("#FFD43B"))

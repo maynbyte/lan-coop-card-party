@@ -13,6 +13,7 @@ signal game_started(mode_id: String)
 signal game_ended_to_lobby()
 signal game_state_received(state: Dictionary)
 signal toast_received(message: String, accent_hex: String)
+signal emote_received(sender_id: int, emote_id: String)
 
 const GAME_PORT := 42424
 const MAX_PLAYERS := 8
@@ -408,3 +409,26 @@ func rpc_receive_game_state(state: Dictionary) -> void:
 @rpc("authority", "call_local", "reliable")
 func rpc_receive_toast(message: String, accent_hex: String) -> void:
 	toast_received.emit(message, accent_hex)
+
+
+func send_emote(emote_id: String) -> void:
+	if multiplayer.multiplayer_peer == null:
+		emote_received.emit(get_local_peer_id(), emote_id)
+		return
+	if is_host():
+		rpc("rpc_broadcast_emote", 1, emote_id)
+	else:
+		rpc_id(1, "rpc_submit_emote", emote_id)
+
+
+@rpc("any_peer", "reliable")
+func rpc_submit_emote(emote_id: String) -> void:
+	if not is_host():
+		return
+	var sender_id := multiplayer.get_remote_sender_id()
+	rpc("rpc_broadcast_emote", sender_id, emote_id)
+
+
+@rpc("authority", "call_local", "reliable")
+func rpc_broadcast_emote(sender_id: int, emote_id: String) -> void:
+	emote_received.emit(sender_id, emote_id)

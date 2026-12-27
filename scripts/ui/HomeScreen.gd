@@ -49,6 +49,7 @@ var _status_label: Label
 
 # Upgraded Profile Modal & Rooms Modal
 var _profile_modal: ColorRect
+var _settings_modal: SettingsModal
 var _preview_avatar: CartoonAvatar
 var _preview_name_lbl: Label
 var _avatar_pick_widgets: Array = []
@@ -77,6 +78,7 @@ func _ready() -> void:
 	LanDiscovery.rooms_updated.connect(_on_rooms_updated)
 	NetworkManager.connection_succeeded.connect(_on_connection_succeeded)
 	NetworkManager.connection_failed.connect(_on_connection_failed)
+	PlayerSettings.settings_changed.connect(_apply_menu_theme)
 	LanDiscovery.start_listening()
 
 
@@ -87,6 +89,8 @@ func _exit_tree() -> void:
 		NetworkManager.connection_succeeded.disconnect(_on_connection_succeeded)
 	if NetworkManager.connection_failed.is_connected(_on_connection_failed):
 		NetworkManager.connection_failed.disconnect(_on_connection_failed)
+	if PlayerSettings.settings_changed.is_connected(_apply_menu_theme):
+		PlayerSettings.settings_changed.disconnect(_apply_menu_theme)
 	LanDiscovery.stop_listening()
 
 
@@ -105,7 +109,7 @@ func _build_ui() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 	_bg = CartoonBackground.new()
-	_bg.style_mode = "cartoon"
+	_bg.style_mode = PlayerSettings.menu_theme
 	add_child(_bg)
 
 	var margin := MarginContainer.new()
@@ -199,12 +203,20 @@ func _build_ui() -> void:
 	sp_r.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top_bar.add_child(sp_r)
 
-	# Right: Theme Switcher Button
+	# Right: Theme Switcher + Settings Gear Button
 	_theme_btn = Button.new()
-	_theme_btn.custom_minimum_size = Vector2(126, 42)
+	_theme_btn.custom_minimum_size = Vector2(118, 42)
 	_theme_btn.add_theme_font_size_override("font_size", 14)
 	_theme_btn.pressed.connect(_cycle_menu_theme)
 	top_bar.add_child(_theme_btn)
+
+	var gear_btn := Button.new()
+	gear_btn.text = "⚙"
+	gear_btn.custom_minimum_size = Vector2(46, 42)
+	gear_btn.add_theme_font_size_override("font_size", 20)
+	ThemeManager.style_accent_button(gear_btn, ThemeManager.BTN_BLUE, Color.WHITE)
+	gear_btn.pressed.connect(func(): _settings_modal.open_modal(false))
+	top_bar.add_child(gear_btn)
 
 	# --- MAIN TWO-COLUMN LANDSCAPE BODY ---
 	var body := HBoxContainer.new()
@@ -356,6 +368,8 @@ func _build_ui() -> void:
 	# --- OVERLAY MODALS ---
 	_build_profile_modal()
 	_build_rooms_modal()
+	_settings_modal = SettingsModal.new()
+	add_child(_settings_modal)
 
 
 func _build_profile_modal() -> void:
@@ -715,16 +729,16 @@ func _rebuild_preset_chips() -> void:
 
 func _cycle_menu_theme() -> void:
 	var order := ["cartoon", "sunset", "night"]
-	var idx := order.find(NetworkManager.menu_style_id)
-	NetworkManager.menu_style_id = order[(idx + 1) % order.size()]
-	_apply_menu_theme()
+	var idx := order.find(PlayerSettings.menu_theme)
+	var next_mode: String = order[(idx + 1) % order.size()]
+	PlayerSettings.set_pref("menu_theme", next_mode)
 
 
 func _apply_menu_theme() -> void:
-	var mode := NetworkManager.menu_style_id
+	var mode := PlayerSettings.menu_theme
 	if not ["cartoon", "sunset", "night"].has(mode):
 		mode = "cartoon"
-		NetworkManager.menu_style_id = mode
+	NetworkManager.menu_style_id = mode
 	_bg.set_mode(mode)
 	var labels := {"cartoon": "☀ DAY", "sunset": "🌅 SUNSET", "night": "🌙 NIGHT"}
 	var cols := {"cartoon": ThemeManager.BTN_YELLOW, "sunset": ThemeManager.BTN_ORANGE, "night": ThemeManager.BTN_PURPLE}

@@ -2,7 +2,8 @@ class_name CartoonBackground
 extends Control
 ## Procedural vector-drawn cartoony background supporting:
 ## - "cartoon" / "sunset" / "night": sunny radial sunburst sky + drifting card silhouettes & sparkles
-## - "table": warm cartoon wooden-rimmed emerald-teal felt 4-player card tabletop
+## - "table": seated first-person trapezoidal perspective wooden-rimmed felt card table
+##            supporting PlayerSettings.table_felt ("emerald" | "royal" | "arcade")
 
 @export var style_mode: String = "cartoon"
 
@@ -24,6 +25,27 @@ const SKY_PALETTES := {
 		"ray": Color("#2E3B82"),
 		"center": Color("#4A63BF"),
 		"sparkle": Color("#64DFDF"),
+	},
+}
+
+const FELT_PALETTES := {
+	"emerald": {
+		"room": Color("#144D78"),
+		"felt": Color("#179E7B"),
+		"ray": Color("#24BA92"),
+		"cushion": Color("#0E6E54"),
+	},
+	"royal": {
+		"room": Color("#0E2954"),
+		"felt": Color("#1A66B8"),
+		"ray": Color("#2A84DE"),
+		"cushion": Color("#0F427D"),
+	},
+	"arcade": {
+		"room": Color("#1B143D"),
+		"felt": Color("#4B2E83"),
+		"ray": Color("#6442A8"),
+		"cushion": Color("#2E1959"),
 	},
 }
 
@@ -58,7 +80,7 @@ func _draw() -> void:
 		return
 
 	if style_mode == "table":
-		_draw_card_table(w, h)
+		_draw_seated_card_table(w, h)
 	else:
 		_draw_sunburst_sky(w, h)
 
@@ -89,12 +111,10 @@ func _draw_sunburst_sky(w: float, h: float) -> void:
 		])
 		draw_colored_polygon(pts, Color(ray_col.r, ray_col.g, ray_col.b, 0.42))
 
-	# Soft radial center glow
 	for ring in range(4, 0, -1):
 		var r := float(ring) * minf(w, h) * 0.17
 		draw_circle(center, r, Color(center_col.r, center_col.g, center_col.b, 0.12))
 
-	# Subtle floating card silhouettes
 	var cards := [
 		Vector3(0.08, 0.25, -0.25),
 		Vector3(0.45, 0.18, 0.22),
@@ -110,7 +130,6 @@ func _draw_sunburst_sky(w: float, h: float) -> void:
 		var pos := Vector2(w * c.x, h * c.y + bob)
 		_draw_ghost_card(pos, Vector2(54, 78), c.z)
 
-	# Playful 4-point cartoon sparkles
 	var stars := [
 		Vector2(0.14, 0.18), Vector2(0.39, 0.23), Vector2(0.44, 0.60),
 		Vector2(0.05, 0.56), Vector2(0.56, 0.09), Vector2(0.84, 0.15),
@@ -146,89 +165,124 @@ func _draw_sparkle(pos: Vector2, r: float, col: Color) -> void:
 	draw_colored_polygon(pts, col)
 
 
-func _draw_card_table(w: float, h: float) -> void:
-	# Outer room backdrop behind table corners
-	draw_rect(Rect2(Vector2.ZERO, size), Color("#184E77"))
+func _draw_seated_card_table(w: float, h: float) -> void:
+	var felt_key := PlayerSettings.table_felt if PlayerSettings != null else "emerald"
+	var fp: Dictionary = FELT_PALETTES.get(felt_key, FELT_PALETTES["emerald"])
+	var room_col: Color = fp["room"]
+	var felt_col: Color = fp["felt"]
+	var ray_col: Color = fp["ray"]
+	var cushion_col: Color = fp["cushion"]
 
-	# Chunky Cartoon Wooden Table Frame
-	var frame_pad := 10.0
-	var wood_rect := Rect2(Vector2(frame_pad, frame_pad), Vector2(w - frame_pad * 2.0, h - frame_pad * 2.0))
-	var wood_sb := StyleBoxFlat.new()
-	wood_sb.bg_color = ThemeManager.TABLE_WOOD
-	wood_sb.border_color = ThemeManager.INK_DARK
-	wood_sb.set_border_width_all(5)
-	wood_sb.set_corner_radius_all(34)
-	draw_style_box(wood_sb, wood_rect)
+	# Cozy room backdrop behind top corners
+	draw_rect(Rect2(Vector2.ZERO, size), room_col)
 
-	# Warm wood top highlight bevel
-	var wood_hi := StyleBoxFlat.new()
-	wood_hi.bg_color = Color.TRANSPARENT
-	wood_hi.border_color = Color(ThemeManager.TABLE_WOOD_LIGHT.r, ThemeManager.TABLE_WOOD_LIGHT.g, ThemeManager.TABLE_WOOD_LIGHT.b, 0.65)
-	wood_hi.border_width_top = 4
-	wood_hi.border_width_left = 3
-	wood_hi.border_width_right = 3
-	wood_hi.set_corner_radius_all(30)
-	draw_style_box(wood_hi, wood_rect.grow(-5.0))
+	# Seated first-person trapezoidal wooden table (narrower across top, wider at bottom foreground!)
+	var top_inset := w * 0.068
+	var bot_inset := w * 0.004
+	var top_y := h * 0.028
+	var bot_y := h * 0.992
 
-	# Recessed dark-wood inner cushion rim
-	var rim_pad := 34.0
-	var felt_rect := Rect2(Vector2(rim_pad, rim_pad), Vector2(w - rim_pad * 2.0, h - rim_pad * 2.0))
-	var rim_sb := StyleBoxFlat.new()
-	rim_sb.bg_color = ThemeManager.TABLE_FELT
-	rim_sb.border_color = ThemeManager.TABLE_WOOD_DARK
-	rim_sb.set_border_width_all(7)
-	rim_sb.set_corner_radius_all(28)
-	draw_style_box(rim_sb, felt_rect)
+	var wood_outer := PackedVector2Array([
+		Vector2(top_inset, top_y),
+		Vector2(w - top_inset, top_y),
+		Vector2(w - bot_inset, bot_y),
+		Vector2(bot_inset, bot_y),
+	])
+	draw_colored_polygon(wood_outer, ThemeManager.TABLE_WOOD)
+	draw_polyline(_close_poly(wood_outer), ThemeManager.INK_DARK, 5.5, true)
 
-	# Subtle sunburst rays clipped visually inside the felt area
-	var center := Vector2(w * 0.5, h * 0.48)
-	var inner_felt := felt_rect.grow(-8.0)
+	# Warm wood upper specular bevel
+	var wood_hi := PackedVector2Array([
+		Vector2(top_inset + 7.0, top_y + 6.0),
+		Vector2(w - top_inset - 7.0, top_y + 6.0),
+		Vector2(w - bot_inset - 8.0, bot_y - 6.0),
+		Vector2(bot_inset + 8.0, bot_y - 6.0),
+	])
+	draw_polyline(_close_poly(wood_hi), Color(ThemeManager.TABLE_WOOD_LIGHT.r, ThemeManager.TABLE_WOOD_LIGHT.g, ThemeManager.TABLE_WOOD_LIGHT.b, 0.72), 4.0, true)
+
+	# Recessed dark-wood inner cushion lip
+	var felt_top_in := w * 0.098
+	var felt_bot_in := w * 0.044
+	var felt_top_y := h * 0.088
+	var felt_bot_y := h * 0.916
+
+	var lip_poly := PackedVector2Array([
+		Vector2(felt_top_in - 6.0, felt_top_y - 6.0),
+		Vector2(w - felt_top_in + 6.0, felt_top_y - 6.0),
+		Vector2(w - felt_bot_in + 7.0, felt_bot_y + 6.0),
+		Vector2(felt_bot_in - 7.0, felt_bot_y + 6.0),
+	])
+	draw_colored_polygon(lip_poly, ThemeManager.TABLE_WOOD_DARK)
+	draw_polyline(_close_poly(lip_poly), ThemeManager.INK_DARK, 3.2, true)
+
+	# Felt play surface polygon
+	var felt_poly := PackedVector2Array([
+		Vector2(felt_top_in, felt_top_y),
+		Vector2(w - felt_top_in, felt_top_y),
+		Vector2(w - felt_bot_in, felt_bot_y),
+		Vector2(felt_bot_in, felt_bot_y),
+	])
+	draw_colored_polygon(felt_poly, felt_col)
+
+	# Inner top-edge cushion shadow for seated 3D depth
+	var top_shadow := PackedVector2Array([
+		Vector2(felt_top_in, felt_top_y),
+		Vector2(w - felt_top_in, felt_top_y),
+		Vector2(w - felt_top_in + 4.0, felt_top_y + 22.0),
+		Vector2(felt_top_in - 4.0, felt_top_y + 22.0),
+	])
+	draw_colored_polygon(top_shadow, Color(cushion_col.r, cushion_col.g, cushion_col.b, 0.45))
+
+	# Subtle sunburst rays clipped cleanly inside the trapezoidal felt
+	var center := Vector2(w * 0.5, h * 0.45)
 	var ray_count := 16
 	for i in range(ray_count):
 		var a0 := (TAU / float(ray_count)) * float(i)
 		var a1 := a0 + (TAU / float(ray_count)) * 0.46
-		var p1 := _ray_box_hit(center, Vector2(cos(a0), sin(a0)), inner_felt)
-		var p2 := _ray_box_hit(center, Vector2(cos(a1), sin(a1)), inner_felt)
-		var pts := PackedVector2Array([center, p1, p2])
-		draw_colored_polygon(pts, Color(ThemeManager.TABLE_FELT_RAY.r, ThemeManager.TABLE_FELT_RAY.g, ThemeManager.TABLE_FELT_RAY.b, 0.34))
+		var p1 := _ray_convex_hit(center, Vector2(cos(a0), sin(a0)), felt_poly)
+		var p2 := _ray_convex_hit(center, Vector2(cos(a1), sin(a1)), felt_poly)
+		draw_colored_polygon(PackedVector2Array([center, p1, p2]), Color(ray_col.r, ray_col.g, ray_col.b, 0.28))
 
-	# Center table felt glow
-	var glow_col := _accent_tint if _accent_tint.a > 0.05 else ThemeManager.TABLE_FELT_RAY
-	draw_circle(center, minf(w, h) * 0.29, Color(glow_col.r, glow_col.g, glow_col.b, 0.14))
+	# Center active-color felt glow
+	var glow_col := _accent_tint if _accent_tint.a > 0.05 else ray_col
+	draw_circle(center, minf(w, h) * 0.30, Color(glow_col.r, glow_col.g, glow_col.b, 0.14))
 	draw_circle(center, minf(w, h) * 0.19, Color(1, 1, 1, 0.07))
 
-	# Crisp inner outline of felt cushion
-	var felt_outline := StyleBoxFlat.new()
-	felt_outline.bg_color = Color.TRANSPARENT
-	felt_outline.border_color = ThemeManager.INK_DARK
-	felt_outline.set_border_width_all(3)
-	felt_outline.set_corner_radius_all(24)
-	draw_style_box(felt_outline, felt_rect.grow(-4.0))
+	# Crisp comic ink outline on inner felt rim
+	draw_polyline(_close_poly(felt_poly), ThemeManager.INK_DARK, 3.0, true)
 
-	# Corner cartoon wood-grain studs
+	# Decorative cartoon brass corner studs on the wooden frame
 	var studs := [
-		Vector2(24, 24), Vector2(w - 24, 24),
-		Vector2(24, h - 24), Vector2(w - 24, h - 24),
+		Vector2(top_inset + 14.0, top_y + 14.0),
+		Vector2(w - top_inset - 14.0, top_y + 14.0),
+		Vector2(bot_inset + 20.0, bot_y - 16.0),
+		Vector2(w - bot_inset - 20.0, bot_y - 16.0),
 	]
 	for st in studs:
-		draw_circle(st, 6.5, ThemeManager.INK_DARK)
-		draw_circle(st, 4.2, ThemeManager.TABLE_WOOD_LIGHT)
+		draw_circle(st, 6.0, ThemeManager.INK_DARK)
+		draw_circle(st, 3.8, ThemeManager.TABLE_WOOD_LIGHT)
 
 
-func _ray_box_hit(origin: Vector2, dir: Vector2, box: Rect2) -> Vector2:
-	var t_min := 10000.0
-	if absf(dir.x) > 0.0001:
-		var tx1 := (box.position.x - origin.x) / dir.x
-		var tx2 := (box.end.x - origin.x) / dir.x
-		if tx1 > 0.0:
-			t_min = minf(t_min, tx1)
-		if tx2 > 0.0:
-			t_min = minf(t_min, tx2)
-	if absf(dir.y) > 0.0001:
-		var ty1 := (box.position.y - origin.y) / dir.y
-		var ty2 := (box.end.y - origin.y) / dir.y
-		if ty1 > 0.0:
-			t_min = minf(t_min, ty1)
-		if ty2 > 0.0:
-			t_min = minf(t_min, ty2)
-	return origin + dir * t_min
+func _close_poly(pts: PackedVector2Array) -> PackedVector2Array:
+	var closed := PackedVector2Array(pts)
+	if not pts.is_empty():
+		closed.append(pts[0])
+	return closed
+
+
+func _ray_convex_hit(origin: Vector2, dir: Vector2, poly: PackedVector2Array) -> Vector2:
+	var best_t := 10000.0
+	var n := poly.size()
+	for i in range(n):
+		var a := poly[i]
+		var b := poly[(i + 1) % n]
+		var e := b - a
+		var denom := dir.x * e.y - dir.y * e.x
+		if absf(denom) < 0.00001:
+			continue
+		var diff := a - origin
+		var t := (diff.x * e.y - diff.y * e.x) / denom
+		var u := (diff.x * dir.y - diff.y * dir.x) / denom
+		if t > 0.0 and u >= -0.001 and u <= 1.001 and t < best_t:
+			best_t = t
+	return origin + dir * best_t

@@ -1,5 +1,5 @@
 extends Control
-## Root scene router managing transitions between HomeScreen, LobbyScreen, and GameShell.
+## Root scene router managing smooth cartoony transitions between HomeScreen, LobbyScreen, and GameShell.
 
 const HomeScene := preload("res://scenes/HomeScreen.tscn")
 const LobbyScene := preload("res://scenes/LobbyScreen.tscn")
@@ -18,11 +18,19 @@ func _ready() -> void:
 
 func _swap_screen(scene: PackedScene) -> Control:
 	if _current_screen != null:
-		_current_screen.queue_free()
+		var old := _current_screen
 		_current_screen = null
+		old.queue_free()
 	var next: Control = scene.instantiate()
 	add_child(next)
 	_current_screen = next
+	# Smooth cartoony fade & gentle pop-in transition
+	next.modulate.a = 0.0
+	next.pivot_offset = get_viewport_rect().size * 0.5
+	next.scale = Vector2(0.97, 0.97)
+	var tw := create_tween().set_parallel(true)
+	tw.tween_property(next, "modulate:a", 1.0, 0.20).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tw.tween_property(next, "scale", Vector2.ONE, 0.24).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	return next
 
 

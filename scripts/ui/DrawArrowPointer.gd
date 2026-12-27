@@ -2,11 +2,12 @@ class_name DrawArrowPointer
 extends Control
 ## Chunky bouncing golden cartoon arrow pointing toward the Draw Deck when the player has no playable cards.
 
+@export var point_angle: float = 2.35 # ~135 deg (diagonally down-left toward lower-left Draw Deck)
 var _anim_t: float = 0.0
 
 
 func _init() -> void:
-	custom_minimum_size = Vector2(78, 78)
+	custom_minimum_size = Vector2(74, 74)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 
@@ -20,9 +21,8 @@ func _draw() -> void:
 	if not visible:
 		return
 	var c := size * 0.5
-	var bounce := sin(_anim_t) * 8.5
-	# Point diagonally down-right toward the Draw Deck (+0.78 rad ~ 45 deg)
-	var angle := 0.78
+	var bounce := sin(_anim_t) * 8.0
+	var angle := point_angle
 	var offset := Vector2(cos(angle), sin(angle)) * bounce
 	var center := c + offset
 

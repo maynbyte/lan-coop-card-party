@@ -216,15 +216,25 @@ func _test_full_ui_and_quick_solo() -> void:
 	NetworkManager.apply_uno_preset("no_mercy")
 	_assert(bool(NetworkManager.game_settings["no_mercy_cards"]) == true, "Applying No Mercy preset updates game_settings")
 
-	# Host Lobby shows 2-column Host panel and hides Guest-only panel
+	# Host Lobby shows 2-column Host panel with Game Modes & Custom Rules tabs
 	var lobby: Control = load("res://scenes/LobbyScreen.tscn").instantiate()
 	add_child(lobby)
 	_assert(lobby.is_node_ready(), "LobbyScreen mounted and built Host view cleanly")
 	_assert(lobby._host_body.visible and not lobby._guest_body.visible, "Host sees full Mode & Rules lobby view")
+	_assert(lobby._modes_tab_panel.visible and not lobby._rules_tab_panel.visible, "Host Lobby defaults to Game Modes tab")
+	lobby._switch_host_tab("rules")
+	_assert(lobby._rules_tab_panel.visible and not lobby._modes_tab_panel.visible, "Host Lobby switches cleanly to Custom Rules tab")
 	lobby.free()
+
+	# PlayerSettings preferences update cleanly
+	PlayerSettings.set_pref("table_felt", "royal")
+	_assert(PlayerSettings.table_felt == "royal", "PlayerSettings updates table_felt preference")
+	PlayerSettings.reset_defaults()
+	_assert(PlayerSettings.table_felt == "emerald" and PlayerSettings.zoom_percent == 125, "PlayerSettings.reset_defaults restores emerald & 125% zoom")
 
 	var shell: Control = load("res://scenes/GameShell.tscn").instantiate()
 	add_child(shell)
+	_assert(shell.get("_lobby_btn") == null and shell._settings_btn != null, "GameShell removed in-game Lobby button and provides Settings gear")
 	shell.load_mode("uno")
 	var active: UnoMode = shell._active_mode as UnoMode
 	_assert(active != null, "GameShell loaded UNO! mode")
@@ -235,8 +245,9 @@ func _test_full_ui_and_quick_solo() -> void:
 		"4-player tabletop places opponents at Left, Top, and Right seats"
 	)
 	_assert(active._hand_fan_stage.get_child_count() == 7, "Local player hand fan renders 7 cards")
+	_assert(active._uno_starburst_btn.is_active, "UNO! starburst button is clickable anytime on your turn")
 
-	# Draw Arrow UX: 0 matching cards -> bouncing pointing arrow + hint appear
+	# Draw Arrow UX: 0 matching cards -> bouncing pointing arrow + hint appear at lower-left deck
 	active._discard.append({"uid": 9500, "color": "Blue", "value": "5"})
 	active._active_color = "Blue"
 	active._turn_idx = 0
@@ -248,11 +259,24 @@ func _test_full_ui_and_quick_solo() -> void:
 	]
 	active.apply_state(active.get_state_for_peer(1))
 	_assert(active._draw_arrow.visible and active._draw_hint_panel.visible, "Draw pointing arrow & hint appear when player has no matching cards")
+	_assert(active._discard_prev_1.visible, "Center discard stack displays recent thrown cards")
 
 	# Adding a matching card hides the Draw pointing arrow
 	active._hands[1].append({"uid": 9503, "color": "Blue", "value": "7"})
 	active.apply_state(active.get_state_for_peer(1))
 	_assert(not active._draw_arrow.visible and not active._draw_hint_panel.visible, "Draw pointing arrow hides when player holds a playable card")
+
+	# High-visibility Catch UNO! slam button appears when an opponent has 1 uncalled card
+	var bot_pid: int = active.ordered_player_ids[1]
+	active._hands[bot_pid] = [{"uid": 9510, "color": "Red", "value": "4"}]
+	active._uno_safe[bot_pid] = false
+	active.apply_state(active.get_state_for_peer(1))
+	_assert(active._catch_overlay_box.get_child_count() == 1, "Prominent CATCH! +2 slam button appears for uncalled UNO!")
+
+	# In-game Emote broadcasts and spawns speech bubble cleanly
+	var fx_before := active._fx_layer.get_child_count()
+	NetworkManager.send_emote("😂")
+	_assert(active._fx_layer.get_child_count() > fx_before, "In-game emote spawns comic speech bubble")
 
 	shell.free()
 	NetworkManager.leave_room()

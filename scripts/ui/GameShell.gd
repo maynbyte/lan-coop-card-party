@@ -1,10 +1,14 @@
 extends Control
-## Full-screen landscape game wrapper mounting the active GameModeBase edge-to-edge,
-## with floating cartoony top-left Lobby/Mode HUD pills and comic toast banner.
+## Full-screen landscape game wrapper mounting the active GameModeBase edge-to-edge:
+## - NO in-game ← LOBBY button on the tabletop (prevents accidental quits!)
+## - Top-left shows ONLY the clean mode badge (e.g. CLASSIC UNO!)
+## - Top-right hosts the glossy ⚙ Settings & Pause Menu button (Return to Lobby / Leave lives inside ⚙)
+## - Floating comic toast notifications near top-center.
 
 var _mode_title_label: Label
 var _mode_pill: PanelContainer
-var _lobby_btn: Button
+var _settings_btn: Button
+var _settings_modal: SettingsModal
 var _mount_point: Control
 var _toast_panel: PanelContainer
 var _toast_label: Label
@@ -38,8 +42,7 @@ func load_mode(mode_id: String) -> void:
 	var pill_col := ThemeManager.BTN_PURPLE if preset_id == "custom" else Color(str(preset_meta.get("color", meta["accent"])))
 
 	_mode_title_label.text = preset_label if mode_id == "uno" else str(meta["title"]).to_upper()
-	_mode_pill.add_theme_stylebox_override("panel", ThemeManager.make_button_box(pill_col, ThemeManager.INK_DARK, 15, 3, 4))
-	_lobby_btn.text = "← LOBBY" if NetworkManager.is_host() else "← LEAVE"
+	_mode_pill.add_theme_stylebox_override("panel", ThemeManager.make_button_box(pill_col, ThemeManager.INK_DARK, 14, 3, 4))
 
 	var script_res: Script = load(meta["script_path"])
 	if script_res == null:
@@ -66,25 +69,12 @@ func _build_ui() -> void:
 	_mount_point.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(_mount_point)
 
-	# Floating Top-Left Cartoony HUD (← LOBBY + Preset Pill)
-	var top_hud := HBoxContainer.new()
-	top_hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	top_hud.position = Vector2(16, 10)
-	top_hud.add_theme_constant_override("separation", 8)
-	add_child(top_hud)
-
-	_lobby_btn = Button.new()
-	_lobby_btn.text = "← LOBBY"
-	_lobby_btn.custom_minimum_size = Vector2(102, 38)
-	_lobby_btn.add_theme_font_size_override("font_size", 14)
-	ThemeManager.style_accent_button(_lobby_btn, ThemeManager.BTN_RED, Color.WHITE)
-	_lobby_btn.pressed.connect(_on_back_pressed)
-	top_hud.add_child(_lobby_btn)
-
+	# Floating Top-Left: ONLY Clean Mode Badge (NO Lobby button!)
 	_mode_pill = PanelContainer.new()
 	_mode_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_mode_pill.position = Vector2(16, 10)
 	_mode_pill.add_theme_stylebox_override("panel", ThemeManager.make_button_box(ThemeManager.BTN_RED, ThemeManager.INK_DARK, 14, 3, 4))
-	top_hud.add_child(_mode_pill)
+	add_child(_mode_pill)
 
 	_mode_title_label = Label.new()
 	_mode_title_label.text = "CLASSIC UNO!"
@@ -92,7 +82,23 @@ func _build_ui() -> void:
 	ThemeManager.style_comic_label(_mode_title_label, 14, Color.WHITE, 4)
 	_mode_pill.add_child(_mode_title_label)
 
-	# Floating Comic Toast Banner (top-center, below top seat)
+	# Floating Top-Right: Glossy ⚙ Settings & Pause Menu Gear Button
+	_settings_btn = Button.new()
+	_settings_btn.text = "⚙"
+	_settings_btn.anchor_left = 1.0
+	_settings_btn.anchor_right = 1.0
+	_settings_btn.anchor_top = 0.0
+	_settings_btn.anchor_bottom = 0.0
+	_settings_btn.offset_left = -56
+	_settings_btn.offset_right = -14
+	_settings_btn.offset_top = 10
+	_settings_btn.offset_bottom = 50
+	_settings_btn.add_theme_font_size_override("font_size", 20)
+	ThemeManager.style_accent_button(_settings_btn, ThemeManager.BTN_BLUE, Color.WHITE)
+	_settings_btn.pressed.connect(func(): _settings_modal.open_modal(true))
+	add_child(_settings_btn)
+
+	# Floating Comic Toast Banner
 	_toast_panel = PanelContainer.new()
 	_toast_panel.visible = false
 	_toast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -100,15 +106,20 @@ func _build_ui() -> void:
 	_toast_panel.anchor_right = 0.72
 	_toast_panel.anchor_top = 0.14
 	_toast_panel.anchor_bottom = 0.14
-	_toast_panel.offset_bottom = 48
+	_toast_panel.offset_bottom = 44
 	add_child(_toast_panel)
 
 	_toast_label = Label.new()
 	_toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_toast_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_toast_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	ThemeManager.style_comic_label(_toast_label, 16, ThemeManager.INK_DARK, 0)
+	ThemeManager.style_comic_label(_toast_label, 15, ThemeManager.INK_DARK, 0)
 	_toast_panel.add_child(_toast_label)
+
+	# Settings & In-Game Pause Overlay (hosts Return to Lobby / Leave Game safely!)
+	_settings_modal = SettingsModal.new()
+	_settings_modal.return_to_lobby_requested.connect(_on_back_pressed)
+	add_child(_settings_modal)
 
 
 func _on_back_pressed() -> void:
@@ -127,7 +138,7 @@ func _on_game_state_received(state: Dictionary) -> void:
 func _on_toast_received(message: String, accent_hex: String) -> void:
 	_toast_label.text = message
 	var accent := Color(accent_hex)
-	_toast_panel.add_theme_stylebox_override("panel", ThemeManager.make_cartoon_panel(ThemeManager.CREAM_CARD, accent, 16, 4, 10, 4))
+	_toast_panel.add_theme_stylebox_override("panel", ThemeManager.make_cartoon_panel(ThemeManager.CREAM_CARD, accent, 16, 4, 8, 4))
 	_toast_panel.visible = true
 	_toast_panel.modulate.a = 1.0
 	if _toast_tween != null:

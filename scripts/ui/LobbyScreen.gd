@@ -1,20 +1,22 @@
 extends Control
 ## Cartoony 125%-Zoomed 16:9 Landscape Lobby for UNO! Party:
-## - Host View: Side-by-side Players Roster (left) & Game Mode + House Rules + DEAL UNO! (right)
-## - Non-Host (Guest) View: Focused Players-Only Room card (2-column grid of players in the room,
-##   highlighting YOU in gold) + Waiting status pill + I'M READY! button (zero host rule controls).
+## - Host View: Left Players Roster + Right Two-Tab Customization Panel:
+##     Tab 1 (GAME MODES): Big colorful 2x3 visual Mode Cards with icons, 1-line twist, and active chips
+##     Tab 2 (CUSTOM RULES): Spacious 2-column grid of Rule Cards with segmented pills, ON/OFF switches & Reset
+## - Non-Host (Guest) View: Clean Players-Only Room card (2-column grid highlighting YOU) + I'M READY! CTA.
 
 signal leave_requested()
 
-const SHORT_PRESET_NAMES := {
-	"classic": "Classic",
-	"chaos_stack": "Chaos Stack",
-	"seven_zero": "7-0 Swap",
-	"no_mercy": "No Mercy",
-	"speed_blitz": "Speed Blitz",
-	"team_coop": "Team 2v2",
+const MODE_CARD_META := {
+	"classic": {"icon": "🃏", "short": "CLASSIC UNO!", "sub": "Standard rules"},
+	"chaos_stack": {"icon": "🔥", "short": "CHAOS STACK", "sub": "Stack +2/+4 & Jump-In"},
+	"seven_zero": {"icon": "⇄", "short": "7-0 SWAP", "sub": "Swap & Rotate hands"},
+	"no_mercy": {"icon": "☠", "short": "NO MERCY", "sub": "+6, +10 & 25-card KO"},
+	"speed_blitz": {"icon": "⚡", "short": "SPEED BLITZ", "sub": "10s fast turns"},
+	"team_coop": {"icon": "🤝", "short": "TEAM 2v2", "sub": "Win together!"},
 }
 
+var _bg: CartoonBackground
 var _room_title_label: Label
 var _ip_pill: PanelContainer
 var _ip_banner_label: Label
@@ -22,14 +24,21 @@ var _add_bot_btn: Button
 var _guest_mode_pill: PanelContainer
 var _guest_mode_lbl: Label
 
-# Host 2-column containers
+# Host 2-column containers + Tabs
 var _host_body: HBoxContainer
 var _players_hdr_lbl: Label
 var _players_box: VBoxContainer
+var _active_host_tab: String = "modes" # "modes" | "rules"
+var _tab_modes_btn: Button
+var _tab_rules_btn: Button
+var _modes_tab_panel: VBoxContainer
 var _presets_grid: GridContainer
-var _preset_desc_lbl: Label
-var _rules_box: VBoxContainer
+var _summary_chips_flow: HFlowContainer
+var _rules_tab_panel: VBoxContainer
+var _rules_mode_lbl: Label
+var _rules_grid: GridContainer
 var _host_deal_btn: Button
+var _last_preset_id: String = "classic"
 
 # Non-Host Guest Players-Only containers
 var _guest_body: VBoxContainer
@@ -44,6 +53,7 @@ func _ready() -> void:
 	_build_ui()
 	NetworkManager.players_updated.connect(_on_lobby_changed)
 	NetworkManager.game_settings_changed.connect(_on_settings_changed)
+	PlayerSettings.settings_changed.connect(_on_player_settings_changed)
 	_refresh_all()
 
 
@@ -52,21 +62,28 @@ func _exit_tree() -> void:
 		NetworkManager.players_updated.disconnect(_on_lobby_changed)
 	if NetworkManager.game_settings_changed.is_connected(_on_settings_changed):
 		NetworkManager.game_settings_changed.disconnect(_on_settings_changed)
+	if PlayerSettings.settings_changed.is_connected(_on_player_settings_changed):
+		PlayerSettings.settings_changed.disconnect(_on_player_settings_changed)
+
+
+func _on_player_settings_changed() -> void:
+	if _bg != null:
+		_bg.set_mode(PlayerSettings.menu_theme)
 
 
 func _build_ui() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
-	var bg := CartoonBackground.new()
-	bg.style_mode = NetworkManager.menu_style_id if ["cartoon", "sunset", "night"].has(NetworkManager.menu_style_id) else "cartoon"
-	add_child(bg)
+	_bg = CartoonBackground.new()
+	_bg.style_mode = PlayerSettings.menu_theme
+	add_child(_bg)
 
 	var margin := MarginContainer.new()
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	margin.add_theme_constant_override("margin_left", 20)
-	margin.add_theme_constant_override("margin_right", 20)
-	margin.add_theme_constant_override("margin_top", 12)
-	margin.add_theme_constant_override("margin_bottom", 14)
+	margin.add_theme_constant_override("margin_left", 18)
+	margin.add_theme_constant_override("margin_right", 18)
+	margin.add_theme_constant_override("margin_top", 10)
+	margin.add_theme_constant_override("margin_bottom", 12)
 	add_child(margin)
 
 	var outer := VBoxContainer.new()
@@ -82,8 +99,8 @@ func _build_ui() -> void:
 
 	var leave_btn := Button.new()
 	leave_btn.text = "← LEAVE"
-	leave_btn.custom_minimum_size = Vector2(114, 42)
-	leave_btn.add_theme_font_size_override("font_size", 15)
+	leave_btn.custom_minimum_size = Vector2(110, 40)
+	leave_btn.add_theme_font_size_override("font_size", 14)
 	ThemeManager.style_accent_button(leave_btn, ThemeManager.BTN_RED, Color.WHITE)
 	leave_btn.pressed.connect(func(): leave_requested.emit())
 	top_row.add_child(leave_btn)
@@ -110,15 +127,15 @@ func _build_ui() -> void:
 	_room_title_label = Label.new()
 	_room_title_label.text = "UNO! PARTY TABLE"
 	_room_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	ThemeManager.style_comic_label(_room_title_label, 19, Color.WHITE, 5)
+	ThemeManager.style_comic_label(_room_title_label, 18, Color.WHITE, 5)
 	banner.add_child(_room_title_label)
 
 	var ip_center := CenterContainer.new()
 	title_v.add_child(ip_center)
 	_ip_pill = PanelContainer.new()
-	var ip_sb := ThemeManager.make_panel_box(ThemeManager.BTN_GREEN, ThemeManager.INK_DARK, 11, 2, 3)
-	ip_sb.content_margin_left = 12
-	ip_sb.content_margin_right = 12
+	var ip_sb := ThemeManager.make_panel_box(ThemeManager.BTN_GREEN, ThemeManager.INK_DARK, 10, 2, 2)
+	ip_sb.content_margin_left = 10
+	ip_sb.content_margin_right = 10
 	_ip_pill.add_theme_stylebox_override("panel", ip_sb)
 	ip_center.add_child(_ip_pill)
 
@@ -134,37 +151,37 @@ func _build_ui() -> void:
 	# Top-right: Host sees + ADD BOT, Guest sees read-only Mode Tag
 	_add_bot_btn = Button.new()
 	_add_bot_btn.text = "+ ADD BOT"
-	_add_bot_btn.custom_minimum_size = Vector2(124, 42)
-	_add_bot_btn.add_theme_font_size_override("font_size", 15)
+	_add_bot_btn.custom_minimum_size = Vector2(120, 40)
+	_add_bot_btn.add_theme_font_size_override("font_size", 14)
 	ThemeManager.style_accent_button(_add_bot_btn, ThemeManager.BTN_TEAL, Color.WHITE)
 	_add_bot_btn.pressed.connect(func(): NetworkManager.add_bot())
 	top_row.add_child(_add_bot_btn)
 
 	_guest_mode_pill = PanelContainer.new()
 	_guest_mode_pill.visible = false
-	var gm_sb := ThemeManager.make_button_box(ThemeManager.CREAM_CARD, ThemeManager.INK_DARK, 15, 3, 4)
-	gm_sb.content_margin_left = 14
-	gm_sb.content_margin_right = 14
+	var gm_sb := ThemeManager.make_button_box(ThemeManager.CREAM_CARD, ThemeManager.INK_DARK, 14, 3, 4)
+	gm_sb.content_margin_left = 12
+	gm_sb.content_margin_right = 12
 	_guest_mode_pill.add_theme_stylebox_override("panel", gm_sb)
 	top_row.add_child(_guest_mode_pill)
 
 	_guest_mode_lbl = Label.new()
 	_guest_mode_lbl.text = "CLASSIC UNO!"
-	ThemeManager.style_comic_label(_guest_mode_lbl, 14, ThemeManager.INK_DARK, 0)
+	ThemeManager.style_comic_label(_guest_mode_lbl, 13, ThemeManager.INK_DARK, 0)
 	_guest_mode_pill.add_child(_guest_mode_lbl)
 
-	# --- HOST BODY: TWO-COLUMN PLAYERS + RULES ---
+	# --- HOST BODY: LEFT PLAYERS (38%) + RIGHT TABBED CUSTOMIZER (62%) ---
 	_host_body = HBoxContainer.new()
 	_host_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_host_body.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_host_body.add_theme_constant_override("separation", 16)
+	_host_body.add_theme_constant_override("separation", 14)
 	outer.add_child(_host_body)
 
 	# Host Left Panel: Players Roster
 	var p_panel := PanelContainer.new()
 	p_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	p_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	p_panel.size_flags_stretch_ratio = 0.86
+	p_panel.size_flags_stretch_ratio = 0.72
 	p_panel.add_theme_stylebox_override("panel", ThemeManager.make_cartoon_panel(ThemeManager.CREAM_CARD, ThemeManager.INK_DARK, 20, 4, 12, 5))
 	_host_body.add_child(p_panel)
 
@@ -188,11 +205,11 @@ func _build_ui() -> void:
 	_players_box.add_theme_constant_override("separation", 7)
 	p_scroll.add_child(_players_box)
 
-	# Host Right Panel: Game Mode & House Rules + DEAL CTA
+	# Host Right Panel: Two-Tab Customizer (GAME MODES | CUSTOM RULES) + DEAL CTA
 	var r_panel := PanelContainer.new()
 	r_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	r_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	r_panel.size_flags_stretch_ratio = 1.14
+	r_panel.size_flags_stretch_ratio = 1.28
 	r_panel.add_theme_stylebox_override("panel", ThemeManager.make_cartoon_panel(ThemeManager.CREAM_CARD, ThemeManager.INK_DARK, 20, 4, 12, 5))
 	_host_body.add_child(r_panel)
 
@@ -200,34 +217,88 @@ func _build_ui() -> void:
 	r_v.add_theme_constant_override("separation", 8)
 	r_panel.add_child(r_v)
 
-	var r_hdr_wrap := CenterContainer.new()
-	r_v.add_child(r_hdr_wrap)
-	r_hdr_wrap.add_child(ThemeManager.make_pill_header("GAME MODE & RULES", ThemeManager.BTN_BLUE))
+	# Prominent Segmented Two-Tab Switcher
+	var tab_row := HBoxContainer.new()
+	tab_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	tab_row.add_theme_constant_override("separation", 8)
+	r_v.add_child(tab_row)
+
+	_tab_modes_btn = Button.new()
+	_tab_modes_btn.text = "🎴 GAME MODES"
+	_tab_modes_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_tab_modes_btn.custom_minimum_size.y = 40
+	_tab_modes_btn.add_theme_font_size_override("font_size", 15)
+	_tab_modes_btn.pressed.connect(func(): _switch_host_tab("modes"))
+	tab_row.add_child(_tab_modes_btn)
+
+	_tab_rules_btn = Button.new()
+	_tab_rules_btn.text = "⚙ CUSTOM RULES"
+	_tab_rules_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_tab_rules_btn.custom_minimum_size.y = 40
+	_tab_rules_btn.add_theme_font_size_override("font_size", 15)
+	_tab_rules_btn.pressed.connect(func(): _switch_host_tab("rules"))
+	tab_row.add_child(_tab_rules_btn)
+
+	# TAB 1: Big 2x3 Visual Game Mode Cards + Summary Chips
+	_modes_tab_panel = VBoxContainer.new()
+	_modes_tab_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_modes_tab_panel.add_theme_constant_override("separation", 8)
+	r_v.add_child(_modes_tab_panel)
 
 	_presets_grid = GridContainer.new()
 	_presets_grid.columns = 3
-	_presets_grid.add_theme_constant_override("h_separation", 6)
-	_presets_grid.add_theme_constant_override("v_separation", 6)
-	r_v.add_child(_presets_grid)
+	_presets_grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_presets_grid.add_theme_constant_override("h_separation", 8)
+	_presets_grid.add_theme_constant_override("v_separation", 8)
+	_modes_tab_panel.add_child(_presets_grid)
 
-	_preset_desc_lbl = Label.new()
-	_preset_desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	ThemeManager.style_comic_label(_preset_desc_lbl, 12, ThemeManager.TEXT_MUTED, 0)
-	r_v.add_child(_preset_desc_lbl)
+	_summary_chips_flow = HFlowContainer.new()
+	_summary_chips_flow.alignment = FlowContainer.ALIGNMENT_CENTER
+	_summary_chips_flow.add_theme_constant_override("h_separation", 6)
+	_summary_chips_flow.add_theme_constant_override("v_separation", 4)
+	_modes_tab_panel.add_child(_summary_chips_flow)
+
+	# TAB 2: Spacious 2-Column Custom Rules Cards + Reset Button
+	_rules_tab_panel = VBoxContainer.new()
+	_rules_tab_panel.visible = false
+	_rules_tab_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_rules_tab_panel.add_theme_constant_override("separation", 6)
+	r_v.add_child(_rules_tab_panel)
+
+	var rules_hdr := HBoxContainer.new()
+	rules_hdr.add_theme_constant_override("separation", 8)
+	_rules_tab_panel.add_child(rules_hdr)
+
+	_rules_mode_lbl = Label.new()
+	_rules_mode_lbl.text = "Customizing: Classic UNO!"
+	_rules_mode_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ThemeManager.style_comic_label(_rules_mode_lbl, 14, ThemeManager.INK_DARK, 0)
+	rules_hdr.add_child(_rules_mode_lbl)
+
+	var reset_rules_btn := Button.new()
+	reset_rules_btn.text = "↺ RESET"
+	reset_rules_btn.custom_minimum_size = Vector2(92, 32)
+	reset_rules_btn.add_theme_font_size_override("font_size", 12)
+	ThemeManager.style_outline_button(reset_rules_btn, ThemeManager.BTN_BLUE)
+	reset_rules_btn.pressed.connect(func(): NetworkManager.apply_uno_preset(_last_preset_id))
+	rules_hdr.add_child(reset_rules_btn)
 
 	var r_scroll := ScrollContainer.new()
 	r_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	r_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	r_v.add_child(r_scroll)
+	_rules_tab_panel.add_child(r_scroll)
 
-	_rules_box = VBoxContainer.new()
-	_rules_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_rules_box.add_theme_constant_override("separation", 6)
-	r_scroll.add_child(_rules_box)
+	_rules_grid = GridContainer.new()
+	_rules_grid.columns = 2
+	_rules_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_rules_grid.add_theme_constant_override("h_separation", 8)
+	_rules_grid.add_theme_constant_override("v_separation", 8)
+	r_scroll.add_child(_rules_grid)
 
+	# Anchored Big Deal UNO! Button
 	_host_deal_btn = Button.new()
-	_host_deal_btn.custom_minimum_size.y = 50
-	_host_deal_btn.add_theme_font_size_override("font_size", 19)
+	_host_deal_btn.custom_minimum_size.y = 48
+	_host_deal_btn.add_theme_font_size_override("font_size", 18)
 	_host_deal_btn.pressed.connect(func(): NetworkManager.request_start_game())
 	r_v.add_child(_host_deal_btn)
 
@@ -287,10 +358,29 @@ func _build_ui() -> void:
 
 	_guest_ready_btn = Button.new()
 	_guest_ready_btn.text = "I'M READY!"
-	_guest_ready_btn.custom_minimum_size = Vector2(210, 52)
-	_guest_ready_btn.add_theme_font_size_override("font_size", 20)
+	_guest_ready_btn.custom_minimum_size = Vector2(210, 50)
+	_guest_ready_btn.add_theme_font_size_override("font_size", 19)
 	_guest_ready_btn.pressed.connect(func(): NetworkManager.toggle_ready())
 	g_bottom.add_child(_guest_ready_btn)
+
+
+func _switch_host_tab(tab_name: String) -> void:
+	_active_host_tab = tab_name
+	_update_host_tab_visuals()
+
+
+func _update_host_tab_visuals() -> void:
+	var is_modes := (_active_host_tab == "modes")
+	_modes_tab_panel.visible = is_modes
+	_rules_tab_panel.visible = not is_modes
+	if is_modes:
+		ThemeManager.style_accent_button(_tab_modes_btn, ThemeManager.BTN_BLUE, Color.WHITE)
+		_tab_modes_btn.add_theme_stylebox_override("normal", ThemeManager.make_button_box(ThemeManager.BTN_BLUE, ThemeManager.BTN_YELLOW, 14, 4, 4))
+		ThemeManager.style_outline_button(_tab_rules_btn, ThemeManager.CREAM_BORDER)
+	else:
+		ThemeManager.style_outline_button(_tab_modes_btn, ThemeManager.CREAM_BORDER)
+		ThemeManager.style_accent_button(_tab_rules_btn, ThemeManager.BTN_BLUE, Color.WHITE)
+		_tab_rules_btn.add_theme_stylebox_override("normal", ThemeManager.make_button_box(ThemeManager.BTN_BLUE, ThemeManager.BTN_YELLOW, 14, 4, 4))
 
 
 func _on_lobby_changed(_p: Dictionary) -> void:
@@ -306,6 +396,8 @@ func _refresh_all() -> void:
 	var rules: Dictionary = NetworkManager.game_settings
 	var team_mode := bool(rules.get("team_mode", false))
 	var active_preset := str(rules.get("preset_id", "classic"))
+	if active_preset != "custom":
+		_last_preset_id = active_preset
 	var preset_name := "CUSTOM UNO!" if active_preset == "custom" else str(UnoSettings.get_preset(active_preset)["name"]).to_upper()
 
 	_room_title_label.text = NetworkManager.room_name.to_upper()
@@ -332,6 +424,7 @@ func _refresh_all() -> void:
 
 func _refresh_host_view(ordered: Array, pcount: int, rules: Dictionary, active_preset: String, team_mode: bool) -> void:
 	_players_hdr_lbl.text = "PLAYERS (%d/%d)" % [pcount, NetworkManager.MAX_PLAYERS]
+	_update_host_tab_visuals()
 
 	for c in _players_box.get_children():
 		_players_box.remove_child(c)
@@ -342,7 +435,7 @@ func _refresh_host_view(ordered: Array, pcount: int, rules: Dictionary, active_p
 		var p: Dictionary = NetworkManager.players[pid]
 		_players_box.add_child(_build_player_card(pid, p, idx, team_mode, true, false))
 
-	# Mode Presets
+	# TAB 1: Big 2x3 Visual Mode Cards
 	for c in _presets_grid.get_children():
 		_presets_grid.remove_child(c)
 		c.queue_free()
@@ -351,40 +444,83 @@ func _refresh_host_view(ordered: Array, pcount: int, rules: Dictionary, active_p
 		var pid_s: String = p["id"]
 		var is_sel: bool = (pid_s == active_preset)
 		var col := Color(p["color"])
-		var btn := Button.new()
-		var short_name: String = str(SHORT_PRESET_NAMES.get(pid_s, p["name"]))
-		btn.text = ("★ " + short_name) if is_sel else short_name
-		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		btn.custom_minimum_size.y = 36
-		btn.add_theme_font_size_override("font_size", 14)
-		ThemeManager.style_accent_button(btn, col, Color.WHITE)
-		if is_sel:
-			btn.add_theme_stylebox_override("normal", ThemeManager.make_button_box(col.lightened(0.08), ThemeManager.BTN_YELLOW, 13, 4, 4))
-		else:
-			btn.modulate = Color(1, 1, 1, 0.85)
-		btn.pressed.connect(func(): NetworkManager.apply_uno_preset(pid_s))
-		_presets_grid.add_child(btn)
+		var m: Dictionary = MODE_CARD_META.get(pid_s, {"icon": "🃏", "short": p["name"], "sub": ""})
 
-	if active_preset == "custom":
-		_preset_desc_lbl.text = "Custom House Rules active — tweak any toggle below!"
-	else:
-		var pm := UnoSettings.get_preset(active_preset)
-		_preset_desc_lbl.text = "%s: %s" % [pm["name"], pm["desc"]]
+		var card_panel := PanelContainer.new()
+		card_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		card_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		var card_bg := col.lightened(0.08) if is_sel else col
+		var card_border := ThemeManager.BTN_YELLOW if is_sel else ThemeManager.INK_DARK
+		var sb := ThemeManager.make_button_box(card_bg, card_border, 16, 4 if is_sel else 3, 5)
+		sb.content_margin_left = 8
+		sb.content_margin_right = 8
+		sb.content_margin_top = 8
+		sb.content_margin_bottom = 10
+		card_panel.add_theme_stylebox_override("panel", sb)
+		if not is_sel:
+			card_panel.modulate = Color(1, 1, 1, 0.92)
+		_presets_grid.add_child(card_panel)
 
-	# Interactive Rule Toggles
-	for c in _rules_box.get_children():
-		_rules_box.remove_child(c)
+		var cv := VBoxContainer.new()
+		cv.alignment = BoxContainer.ALIGNMENT_CENTER
+		cv.add_theme_constant_override("separation", 2)
+		cv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		card_panel.add_child(cv)
+
+		var icon_lbl := Label.new()
+		icon_lbl.text = ("%s ✓" % str(m["icon"])) if is_sel else str(m["icon"])
+		icon_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		ThemeManager.style_comic_label(icon_lbl, 24, Color.WHITE, 4)
+		cv.add_child(icon_lbl)
+
+		var title_lbl := Label.new()
+		title_lbl.text = str(m["short"])
+		title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		ThemeManager.style_comic_label(title_lbl, 14, Color("#FFE066") if is_sel else Color.WHITE, 4)
+		cv.add_child(title_lbl)
+
+		var sub_lbl := Label.new()
+		sub_lbl.text = str(m["sub"])
+		sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		sub_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		ThemeManager.style_comic_label(sub_lbl, 11, Color(1, 1, 1, 0.94), 2)
+		cv.add_child(sub_lbl)
+
+		var hit := Button.new()
+		hit.flat = true
+		hit.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		hit.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		var empty := StyleBoxEmpty.new()
+		for st in ["normal", "hover", "pressed", "focus"]:
+			hit.add_theme_stylebox_override(st, empty)
+		hit.pressed.connect(func(): NetworkManager.apply_uno_preset(pid_s))
+		card_panel.add_child(hit)
+
+	# Active Rule Summary Chips under Mode Cards
+	for c in _summary_chips_flow.get_children():
+		_summary_chips_flow.remove_child(c)
 		c.queue_free()
-	_add_cycle_rule("Starting Cards", "hand_size", [5, 7, 10], ["5 Cards", "7 Cards", "10 Cards"])
-	_add_cycle_rule("Draw Stacking", "stacking", ["off", "same", "escalating"], ["Off", "Same (+2/+4)", "Escalating"])
-	_add_cycle_rule("Draw When Stuck", "draw_mode", ["draw_one", "draw_until"], ["Draw 1", "Until Playable"])
-	_add_bool_rule("7-0 Swap (7=Swap, 0=Rotate)", "seven_zero")
-	_add_bool_rule("Jump-In (Slam Exact Twin)", "jump_in")
-	_add_bool_rule("UNO! Callout Penalty (+2)", "uno_penalty")
-	_add_bool_rule("No Mercy Cards (+6/+10/Dump)", "no_mercy_cards")
-	_add_cycle_rule("Mercy Knockout Limit", "mercy_limit", [0, 20, 25], ["Off", "20 Cards", "25 Cards"])
-	_add_cycle_rule("Turn Shot Clock", "turn_timer", [0, 15, 10], ["Off", "15 sec", "10 sec"])
-	_add_bool_rule("Team Co-Op (2v2)", "team_mode")
+	for chip in UnoSettings.format_summary_chips(rules):
+		_summary_chips_flow.add_child(ThemeManager.make_badge(chip, ThemeManager.BTN_YELLOW, ThemeManager.INK_DARK))
+
+	# TAB 2: Spacious 2-Column Custom Rules Cards
+	var label_base := "Custom House Rules" if active_preset == "custom" else str(UnoSettings.get_preset(active_preset)["name"])
+	_rules_mode_lbl.text = "Customizing: %s" % label_base
+
+	for c in _rules_grid.get_children():
+		_rules_grid.remove_child(c)
+		c.queue_free()
+
+	_add_segment_rule_card("Starting Cards", "Initial cards dealt per player", "hand_size", [5, 7, 10], ["5", "7", "10"])
+	_add_segment_rule_card("Draw Stacking", "Chain +2/+4 draw penalties", "stacking", ["off", "same", "escalating"], ["Off", "Same", "Any+"])
+	_add_toggle_rule_card("7-0 Hand Swap", "7 swaps hand, 0 rotates all", "seven_zero")
+	_add_toggle_rule_card("Jump-In Twins", "Play exact match out of turn", "jump_in")
+	_add_segment_rule_card("Turn Shot Clock", "Time limit per turn", "turn_timer", [0, 15, 10], ["Off", "15s", "10s"])
+	_add_toggle_rule_card("No Mercy Deck", "Adds +6, +10, Skip All, Dump", "no_mercy_cards")
+	_add_segment_rule_card("Draw When Stuck", "Cards drawn when no match", "draw_mode", ["draw_one", "draw_until"], ["Draw 1", "Until Match"])
+	_add_segment_rule_card("Mercy KO Limit", "Eliminate if hand hits limit", "mercy_limit", [0, 20, 25], ["Off", "20", "25"])
+	_add_toggle_rule_card("UNO! Callout (+2)", "Catch uncalled 1-card players", "uno_penalty")
+	_add_toggle_rule_card("Team Co-Op (2v2)", "Team A vs Team B win together", "team_mode")
 
 	var enough := pcount >= 2
 	_host_deal_btn.disabled = not enough
@@ -423,10 +559,10 @@ func _build_player_card(pid: int, p: Dictionary, idx: int, team_mode: bool, allo
 	var slot := PanelContainer.new()
 	var bg := Color("#FFF3BF") if highlight_self else ThemeManager.CREAM_SLOT
 	var border := ThemeManager.BTN_YELLOW if highlight_self else ThemeManager.CREAM_BORDER
-	slot.add_theme_stylebox_override("panel", ThemeManager.make_panel_box(bg, border, 16, 3 if highlight_self else 2, 10))
+	slot.add_theme_stylebox_override("panel", ThemeManager.make_panel_box(bg, border, 15, 3 if highlight_self else 2, 8))
 
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 10)
+	row.add_theme_constant_override("separation", 8)
 	slot.add_child(row)
 
 	var is_bot_p := bool(p.get("is_bot", false))
@@ -437,7 +573,7 @@ func _build_player_card(pid: int, p: Dictionary, idx: int, team_mode: bool, allo
 		"avatar_id": int(p.get("avatar_id", 5 if is_bot_p else 0)),
 		"is_bot": is_bot_p,
 		"is_host": pid == 1,
-		"diameter": 52.0 if not allow_bot_remove else 42.0,
+		"diameter": 50.0 if not allow_bot_remove else 38.0,
 	})
 	row.add_child(av)
 
@@ -445,7 +581,7 @@ func _build_player_card(pid: int, p: Dictionary, idx: int, team_mode: bool, allo
 	var name_lbl := Label.new()
 	name_lbl.text = "%s (YOU)" % base_name if highlight_self else base_name
 	name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ThemeManager.style_comic_label(name_lbl, 18 if not allow_bot_remove else 16, ThemeManager.INK_DARK, 0)
+	ThemeManager.style_comic_label(name_lbl, 17 if not allow_bot_remove else 14, ThemeManager.INK_DARK, 0)
 	row.add_child(name_lbl)
 
 	if pid == 1:
@@ -455,11 +591,11 @@ func _build_player_card(pid: int, p: Dictionary, idx: int, team_mode: bool, allo
 
 	if team_mode:
 		var team_a := (idx % 2) == 0
-		row.add_child(ThemeManager.make_badge("TEAM A" if team_a else "TEAM B", ThemeManager.BTN_BLUE if team_a else ThemeManager.BTN_ORANGE, Color.WHITE))
+		row.add_child(ThemeManager.make_badge("A" if team_a else "B", ThemeManager.BTN_BLUE if team_a else ThemeManager.BTN_ORANGE, Color.WHITE))
 
 	var is_ready := bool(p.get("ready", false))
 	row.add_child(ThemeManager.make_badge(
-		"READY!" if is_ready else "WAITING",
+		"READY!" if is_ready else "WAIT",
 		ThemeManager.BTN_GREEN if is_ready else ThemeManager.BTN_BLUE,
 		Color.WHITE
 	))
@@ -467,7 +603,7 @@ func _build_player_card(pid: int, p: Dictionary, idx: int, team_mode: bool, allo
 	if allow_bot_remove and is_bot_p:
 		var rm_btn := Button.new()
 		rm_btn.text = "✕"
-		rm_btn.custom_minimum_size = Vector2(34, 34)
+		rm_btn.custom_minimum_size = Vector2(30, 30)
 		ThemeManager.style_accent_button(rm_btn, ThemeManager.BTN_RED, Color.WHITE)
 		rm_btn.pressed.connect(func(): NetworkManager.remove_bot(pid))
 		row.add_child(rm_btn)
@@ -475,49 +611,79 @@ func _build_player_card(pid: int, p: Dictionary, idx: int, team_mode: bool, allo
 	return slot
 
 
-func _add_bool_rule(label_text: String, key: String) -> void:
+func _add_toggle_rule_card(title: String, subtitle: String, key: String) -> void:
 	var val := bool(NetworkManager.game_settings.get(key, false))
+	var card := PanelContainer.new()
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.add_theme_stylebox_override("panel", ThemeManager.make_panel_box(ThemeManager.CREAM_SLOT, ThemeManager.CREAM_BORDER, 14, 2, 8))
+	_rules_grid.add_child(card)
+
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 6)
-	_rules_box.add_child(row)
+	card.add_child(row)
 
-	var lbl := Label.new()
-	lbl.text = label_text
-	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ThemeManager.style_comic_label(lbl, 14, ThemeManager.INK_DARK, 0)
-	row.add_child(lbl)
+	var tv := VBoxContainer.new()
+	tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tv.add_theme_constant_override("separation", 1)
+	row.add_child(tv)
+
+	var tl := Label.new()
+	tl.text = title
+	ThemeManager.style_comic_label(tl, 13, ThemeManager.INK_DARK, 0)
+	tv.add_child(tl)
+
+	var sl := Label.new()
+	sl.text = subtitle
+	sl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	ThemeManager.style_comic_label(sl, 11, ThemeManager.TEXT_MUTED, 0)
+	tv.add_child(sl)
 
 	var btn := Button.new()
 	btn.text = "ON" if val else "OFF"
-	btn.custom_minimum_size = Vector2(74, 32)
+	btn.custom_minimum_size = Vector2(64, 34)
 	btn.add_theme_font_size_override("font_size", 13)
 	ThemeManager.style_accent_button(btn, ThemeManager.BTN_GREEN if val else ThemeManager.BTN_GRAY, Color.WHITE)
 	btn.pressed.connect(func(): NetworkManager.update_game_setting(key, not val))
 	row.add_child(btn)
 
 
-func _add_cycle_rule(label_text: String, key: String, values: Array, labels: Array) -> void:
+func _add_segment_rule_card(title: String, subtitle: String, key: String, values: Array, labels: Array) -> void:
 	var cur = NetworkManager.game_settings.get(key, values[0])
-	var idx := values.find(cur)
-	if idx == -1:
-		idx = 0
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 6)
-	_rules_box.add_child(row)
+	var card := PanelContainer.new()
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.add_theme_stylebox_override("panel", ThemeManager.make_panel_box(ThemeManager.CREAM_SLOT, ThemeManager.CREAM_BORDER, 14, 2, 8))
+	_rules_grid.add_child(card)
 
-	var lbl := Label.new()
-	lbl.text = label_text
-	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ThemeManager.style_comic_label(lbl, 14, ThemeManager.INK_DARK, 0)
-	row.add_child(lbl)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 4)
+	card.add_child(v)
 
-	var btn := Button.new()
-	btn.text = "◂ %s ▸" % str(labels[idx])
-	btn.custom_minimum_size = Vector2(134, 32)
-	btn.add_theme_font_size_override("font_size", 13)
-	ThemeManager.style_accent_button(btn, ThemeManager.BTN_BLUE, Color.WHITE)
-	btn.pressed.connect(func():
-		var next_val = values[(idx + 1) % values.size()]
-		NetworkManager.update_game_setting(key, next_val)
-	)
-	row.add_child(btn)
+	var tl := Label.new()
+	tl.text = title
+	ThemeManager.style_comic_label(tl, 13, ThemeManager.INK_DARK, 0)
+	v.add_child(tl)
+
+	var sl := Label.new()
+	sl.text = subtitle
+	ThemeManager.style_comic_label(sl, 11, ThemeManager.TEXT_MUTED, 0)
+	v.add_child(sl)
+
+	var seg_row := HBoxContainer.new()
+	seg_row.add_theme_constant_override("separation", 4)
+	v.add_child(seg_row)
+
+	for i in range(values.size()):
+		var opt_val = values[i]
+		var is_sel: bool = (opt_val == cur)
+		var btn := Button.new()
+		btn.text = str(labels[i])
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.custom_minimum_size.y = 30
+		btn.add_theme_font_size_override("font_size", 12)
+		if is_sel:
+			ThemeManager.style_accent_button(btn, ThemeManager.BTN_YELLOW, ThemeManager.INK_DARK)
+		else:
+			ThemeManager.style_accent_button(btn, ThemeManager.BTN_BLUE, Color.WHITE)
+			btn.modulate = Color(1, 1, 1, 0.82)
+		btn.pressed.connect(func(): NetworkManager.update_game_setting(key, opt_val))
+		seg_row.add_child(btn)

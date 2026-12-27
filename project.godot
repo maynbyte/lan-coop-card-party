@@ -21,6 +21,7 @@ config/icon="res://icon.svg"
 ThemeManager="*res://scripts/autoload/ThemeManager.gd"
 LanDiscovery="*res://scripts/autoload/LanDiscovery.gd"
 NetworkManager="*res://scripts/autoload/NetworkManager.gd"
+PlayerSettings="*res://scripts/autoload/PlayerSettings.gd"
 
 [display]
 
