@@ -1,10 +1,11 @@
-# UNO! LAN Party (Godot 4 • Android APK)
+# UNO! Party (Godot 4 • Android APK)
 
-An interactive **Android LAN UNO! Card Game** built with **Godot 4** (GDScript) for playing with friends over the same Wi-Fi network or mobile hotspot — no internet required.
+A vibrant, cartoony **4-player landscape Android LAN UNO! Card Game** built with **Godot 4** (GDScript) for playing with friends over the same Wi-Fi network or mobile hotspot — no internet required.
 
-## Interactive Main Menu & UNO! Base Game
+## Cartoony Landscape UI & 4-Player Tabletop
 
-- **Interactive Main Menu:** Animated, tappable fanned UNO! cards that shift the ambient spotlight & reveal tips, built-in **Arcade / Neon / Felt** theme switcher, collapsible Profile & LAN Room drawers, and **1-Tap Quick Play vs 3 Bots**.
+- **Cartoony 16:9 Landscape Main Menu:** Comic-outlined glossy UI with sunburst themes (**Day / Sunset / Night**), animated tappable fanned UNO! cards, quick preset chips, Profile & Nearby LAN Room popups, and **1-Tap Quick Play vs 3 Bots**.
+- **4-Player Card Deck Tabletop:** Classic around-the-table seating (Left, Top, Right opponents with cartoon avatars & fanned card backs + your curved fanned card hand at the bottom), animated glowing turn-direction ring around the Draw & Discard piles, active color orb, and starburst **UNO!** shout button.
 - **Customizable Host Lobby & 6 UNO! Presets:**
   1. **Classic UNO!** — Standard 108-card rules, Draw 1, UNO! callout penalty.
   2. **Chaos Stack** — Stack `+2` and `+4` freely, **Jump-In** on exact matches out of turn, and **Draw Until Playable**.

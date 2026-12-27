@@ -5,7 +5,7 @@ extends RefCounted
 const MODES := [
 	{
 		"id": "uno",
-		"title": "UNO! LAN Party",
+		"title": "UNO! Party",
 		"tagline": "Customizable Classic, Chaos Stack, 7-0 Swap, No Mercy, Speed & Team Co-Op",
 		"min_players": 2,
 		"max_players": 8,

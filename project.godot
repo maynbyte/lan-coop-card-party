@@ -10,8 +10,8 @@ config_version=5
 
 [application]
 
-config/name="UNO! LAN Party"
-config/description="Interactive Android LAN UNO! Card Game with customizable host modes (Classic, Chaos Stack, 7-0 Swap, No Mercy, Speed Blitz, Team Co-Op)"
+config/name="UNO! Party"
+config/description="Cartoony 4-player landscape Android LAN UNO! Card Game with customizable host modes (Classic, Chaos Stack, 7-0 Swap, No Mercy, Speed Blitz, Team Co-Op)"
 run/main_scene="res://scenes/Main.tscn"
 config/features=PackedStringArray("4.8", "Mobile")
 config/icon="res://icon.svg"
@@ -24,13 +24,13 @@ NetworkManager="*res://scripts/autoload/NetworkManager.gd"
 
 [display]
 
-window/size/viewport_width=720
-window/size/viewport_height=1280
-window/size/window_width_override=450
-window/size/window_height_override=800
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/size/window_width_override=1280
+window/size/window_height_override=720
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
-window/handheld/orientation=1
+window/handheld/orientation=4
 
 [input_devices]
 
@@ -41,4 +41,4 @@ pointing/emulate_touch_from_mouse=true
 renderer/rendering_method="mobile"
 renderer/rendering_method.mobile="gl_compatibility"
 textures/vram_compression/import_etc2_astc=true
-environment/defaults/default_clear_color=Color(0.0745098, 0.0862745, 0.129412, 1)
+environment/defaults/default_clear_color=Color(0.0862745, 0.568627, 0.878431, 1)

@@ -1,5 +1,5 @@
 extends Node
-## Headless automated test suite for UNO! LAN Party (Godot 4).
+## Headless automated test suite for UNO! Party (Godot 4).
 ## Run via: godot --headless --path . res://tests/TestRunner.tscn
 
 var _passed := 0
@@ -11,7 +11,7 @@ func _ready() -> void:
 
 
 func _run_all() -> void:
-	print("=== UNO! LAN Party Headless Test Suite ===")
+	print("=== UNO! Party Headless Test Suite ===")
 	_test_scenes_instantiate()
 	_test_uno_classic()
 	_test_uno_chaos_stack_and_jump_in()
@@ -194,22 +194,43 @@ func _test_uno_team_coop() -> void:
 
 
 func _test_full_ui_and_quick_solo() -> void:
-	print("-- Testing GameShell + UNO! UI Rendering --")
-	NetworkManager.set_local_profile("HostTest", "#4DABF7")
+	print("-- Testing Landscape Config, UNO! Party Name & 4-Player Tabletop UI --")
+	_assert(str(ProjectSettings.get_setting("application/config/name")) == "UNO! Party", "App name is UNO! Party")
+	var vw := int(ProjectSettings.get_setting("display/window/size/viewport_width"))
+	var vh := int(ProjectSettings.get_setting("display/window/size/viewport_height"))
+	_assert(vw > vh, "Viewport is configured in landscape (%dx%d)" % [vw, vh])
+
+	var home: Control = load("res://scenes/HomeScreen.tscn").instantiate()
+	add_child(home)
+	_assert(home.is_node_ready(), "HomeScreen mounted and built cartoony landscape UI cleanly")
+	home.free()
+
+	NetworkManager.set_local_profile("Alice", "#FF6B9D")
 	var err := NetworkManager.host_room("UNO Smoke Test", 42498)
 	_assert(err == OK, "NetworkManager.host_room succeeds")
+	NetworkManager.add_bot()
 	NetworkManager.add_bot()
 	NetworkManager.add_bot()
 	NetworkManager.apply_uno_preset("no_mercy")
 	_assert(bool(NetworkManager.game_settings["no_mercy_cards"]) == true, "Applying No Mercy preset updates game_settings")
 
+	var lobby: Control = load("res://scenes/LobbyScreen.tscn").instantiate()
+	add_child(lobby)
+	_assert(lobby.is_node_ready(), "LobbyScreen mounted and built side-by-side landscape UI cleanly")
+	lobby.free()
+
 	var shell: Control = load("res://scenes/GameShell.tscn").instantiate()
 	add_child(shell)
 	shell.load_mode("uno")
-	var active: GameModeBase = shell._active_mode
+	var active: UnoMode = shell._active_mode as UnoMode
 	_assert(active != null, "GameShell loaded UNO! mode")
 	active.apply_state(active.get_state_for_peer(1))
 	_assert(not active.latest_state.is_empty(), "Rendered UNO! tabletop UI cleanly")
+	_assert(
+		active._seat_left_box.get_child_count() == 1 and active._seat_top_box.get_child_count() == 1 and active._seat_right_box.get_child_count() == 1,
+		"4-player tabletop places opponents at Left, Top, and Right seats"
+	)
+	_assert(active._hand_fan_stage.get_child_count() == 7, "Local player hand fan renders 7 cards")
 	shell.free()
 	NetworkManager.leave_room()
 

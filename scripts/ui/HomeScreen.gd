@@ -1,50 +1,55 @@
 extends Control
-## Interactive UNO! LAN Party Main Menu:
-## - Tappable, animated hero UNO! card fan that shifts the menu spotlight & shows tips
-## - Live Theme Switcher (Arcade / Neon / Felt) matching the UI samples
-## - Collapsible Profile Pill & Live UDP Nearby Rooms drawer
-## - 1-Tap Quick Play vs Bots + Host LAN Party + Join Nearby Room
+## Cartoony 16:9 Landscape Main Menu for UNO! Party:
+## - Two-column landscape layout: tilted UNO! PARTY logo + interactive fanned card deck on left,
+##   cream comic panel with 6 mode presets + 3 chunky 3D-beveled action buttons on right.
+## - Floating cartoon HUD bar: clickable Profile pill, LAN Ready indicator, and Day/Sunset/Night theme toggle.
+## - Clean overlay modals for Player Profile customization and Nearby LAN Rooms / Direct IP join.
 
 signal navigate_to_lobby()
 
 const HERO_CARDS := [
-	{"label": "+4", "title": "WILD +4", "color": "#1A1D2B", "accent": "#B197FC", "tip": "Stack +4 on +2 in Chaos Stack & No Mercy modes!"},
-	{"label": "7", "title": "RED 7", "color": "#E53935", "accent": "#FF6B6B", "tip": "Play a 7 in 7-0 Mode to swap hands with any player!"},
-	{"label": "⇄", "title": "REVERSE", "color": "#1E88E5", "accent": "#4DABF7", "tip": "Flip turn direction (acts like Skip in 2-player UNO!)."},
-	{"label": "+2", "title": "DRAW +2", "color": "#43A047", "accent": "#51CF66", "tip": "Chain +2 cards together to build massive draw stacks!"},
-	{"label": "⊘", "title": "SKIP", "color": "#F9A825", "accent": "#FFD43B", "tip": "Match exact color & symbol out of turn with Jump-In!"},
+	{"color": "Wild", "value": "WILD4", "title": "WILD +4", "accent": "#8B5CF6", "tip": "Stack +4 on +2 in Chaos Stack & No Mercy modes!"},
+	{"color": "Red", "value": "7", "title": "RED 7", "accent": "#EF3030", "tip": "Play a 7 in 7-0 Swap to steal any player's hand!"},
+	{"color": "Blue", "value": "REVERSE", "title": "REVERSE", "accent": "#1A85EB", "tip": "Flip turn direction around the 4-player table!"},
+	{"color": "Green", "value": "DRAW2", "title": "DRAW +2", "accent": "#32B84A", "tip": "Chain +2 cards together to build huge draw stacks!"},
+	{"color": "Yellow", "value": "SKIP", "title": "SKIP", "accent": "#F8BC16", "tip": "Match exact twins out of turn with Jump-In!"},
 ]
 
-const MENU_THEMES := {
-	"arcade": {"label": "Arcade", "bg": Color("#11162B"), "surface": Color("#1C2340"), "border": Color("#3A4775")},
-	"neon": {"label": "Neon", "bg": Color("#090C16"), "surface": Color("#12182B"), "border": Color("#4DABF7")},
-	"felt": {"label": "Felt", "bg": Color("#0E3B2B"), "surface": Color("#144D38"), "border": Color("#FFD43B")},
+const SHORT_PRESET_NAMES := {
+	"classic": "Classic",
+	"chaos_stack": "Chaos Stack",
+	"seven_zero": "7-0 Swap",
+	"no_mercy": "No Mercy",
+	"speed_blitz": "Speed Blitz",
+	"team_coop": "Team 2v2",
 }
 
-var _bg_rect: ColorRect
-var _profile_btn: Button
+var _bg: CartoonBackground
+var _profile_avatar: CartoonAvatar
+var _profile_name_lbl: Label
+var _lan_pill_lbl: Label
 var _theme_btn: Button
-var _spotlight_badge: PanelContainer
-var _spotlight_lbl: Label
 var _tip_label: Label
 var _hero_card_nodes: Array = []
 var _hero_base_y: Array = []
 var _popped_card_idx: int = -1
-var _accent_color: Color = Color("#E53935")
 var _anim_time: float = 0.0
 
-var _profile_drawer: PanelContainer
-var _rooms_drawer: PanelContainer
+var _preset_grid: GridContainer
+var _join_btn: Button
+var _status_label: Label
+
+# Modals
+var _profile_modal: ColorRect
+var _rooms_modal: ColorRect
 var _name_input: LineEdit
 var _room_input: LineEdit
 var _ip_input: LineEdit
-var _join_toggle_btn: Button
 var _rooms_list: VBoxContainer
 var _color_buttons: Array = []
-var _preset_chips_box: HFlowContainer
+
 var _selected_preset_id: String = "classic"
 var _selected_color: String = ThemeManager.AVATAR_COLORS[0]
-var _status_label: Label
 var _discovered_count: int = 0
 
 
@@ -78,121 +83,161 @@ func _process(delta: float) -> void:
 		var node: Control = _hero_card_nodes[i]
 		if not is_instance_valid(node):
 			continue
-		var bob := sin(_anim_time * 2.2 + float(i) * 0.9) * 4.5
-		var target_y: float = float(_hero_base_y[i]) + bob + (-18.0 if i == _popped_card_idx else 0.0)
+		var bob := sin(_anim_time * 2.3 + float(i) * 0.85) * 4.5
+		var target_y: float = float(_hero_base_y[i]) + bob + (-20.0 if i == _popped_card_idx else 0.0)
 		node.position.y = lerpf(node.position.y, target_y, minf(1.0, delta * 10.0))
 
 
 func _build_ui() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_bg_rect = ColorRect.new()
-	_bg_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(_bg_rect)
 
-	var scroll := ScrollContainer.new()
-	scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	add_child(scroll)
+	_bg = CartoonBackground.new()
+	_bg.style_mode = "cartoon"
+	add_child(_bg)
 
 	var margin := MarginContainer.new()
-	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	margin.add_theme_constant_override("margin_left", 20)
-	margin.add_theme_constant_override("margin_right", 20)
-	margin.add_theme_constant_override("margin_top", 22)
-	margin.add_theme_constant_override("margin_bottom", 26)
-	scroll.add_child(margin)
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	margin.add_theme_constant_override("margin_left", 28)
+	margin.add_theme_constant_override("margin_right", 28)
+	margin.add_theme_constant_override("margin_top", 18)
+	margin.add_theme_constant_override("margin_bottom", 20)
+	add_child(margin)
 
-	var root := VBoxContainer.new()
-	root.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	root.add_theme_constant_override("separation", 14)
-	margin.add_child(root)
+	var outer := VBoxContainer.new()
+	outer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	outer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	outer.add_theme_constant_override("separation", 12)
+	margin.add_child(outer)
 
-	# Top Pill Bar (Profile + Theme Switcher)
+	# --- TOP HUD BAR ---
 	var top_bar := HBoxContainer.new()
-	top_bar.add_theme_constant_override("separation", 8)
-	root.add_child(top_bar)
+	top_bar.add_theme_constant_override("separation", 14)
+	outer.add_child(top_bar)
 
-	_profile_btn = Button.new()
-	_profile_btn.text = "● %s ✎" % NetworkManager.local_player_name
-	_profile_btn.custom_minimum_size.y = 42
-	ThemeManager.style_outline_button(_profile_btn, Color(_selected_color))
-	_profile_btn.pressed.connect(_toggle_profile_drawer)
-	top_bar.add_child(_profile_btn)
+	# Left: Profile Pill Button
+	var profile_pill := PanelContainer.new()
+	var pp_box := ThemeManager.make_button_box(ThemeManager.CREAM_CARD, ThemeManager.INK_DARK, 24, 3, 4)
+	pp_box.content_margin_left = 8
+	pp_box.content_margin_right = 16
+	pp_box.content_margin_top = 4
+	pp_box.content_margin_bottom = 6
+	profile_pill.add_theme_stylebox_override("panel", pp_box)
+	top_bar.add_child(profile_pill)
 
-	var spacer := Control.new()
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	top_bar.add_child(spacer)
+	var pp_row := HBoxContainer.new()
+	pp_row.add_theme_constant_override("separation", 10)
+	profile_pill.add_child(pp_row)
 
+	_profile_avatar = CartoonAvatar.new()
+	_profile_avatar.configure({
+		"name": NetworkManager.local_player_name,
+		"color": _selected_color,
+		"diameter": 46.0,
+	})
+	pp_row.add_child(_profile_avatar)
+
+	var pp_text_col := VBoxContainer.new()
+	pp_text_col.alignment = BoxContainer.ALIGNMENT_CENTER
+	pp_text_col.add_theme_constant_override("separation", 0)
+	pp_row.add_child(pp_text_col)
+
+	_profile_name_lbl = Label.new()
+	_profile_name_lbl.text = "%s ✎" % NetworkManager.local_player_name.to_upper()
+	ThemeManager.style_comic_label(_profile_name_lbl, 17, ThemeManager.INK_DARK, 0)
+	pp_text_col.add_child(_profile_name_lbl)
+
+	var tap_edit_lbl := Label.new()
+	tap_edit_lbl.text = "Tap to edit profile"
+	ThemeManager.style_comic_label(tap_edit_lbl, 12, ThemeManager.TEXT_MUTED, 0)
+	pp_text_col.add_child(tap_edit_lbl)
+
+	var pp_click := Button.new()
+	pp_click.flat = true
+	pp_click.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	pp_click.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	var empty := StyleBoxEmpty.new()
+	for s in ["normal", "hover", "pressed", "focus"]:
+		pp_click.add_theme_stylebox_override(s, empty)
+	pp_click.pressed.connect(func(): _profile_modal.visible = true)
+	profile_pill.add_child(pp_click)
+
+	# Center: LAN Ready Pill
+	var sp_l := Control.new()
+	sp_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top_bar.add_child(sp_l)
+
+	var lan_pill := PanelContainer.new()
+	var lp_box := ThemeManager.make_button_box(ThemeManager.BTN_GREEN, ThemeManager.INK_DARK, 22, 3, 4)
+	lp_box.content_margin_left = 18
+	lp_box.content_margin_right = 18
+	lp_box.content_margin_top = 8
+	lp_box.content_margin_bottom = 10
+	lan_pill.add_theme_stylebox_override("panel", lp_box)
+	top_bar.add_child(lan_pill)
+
+	var ips := LanDiscovery.get_local_ipv4_addresses()
+	_lan_pill_lbl = Label.new()
+	_lan_pill_lbl.text = "((•)) LAN READY • %s" % (ips[0] if not ips.is_empty() else "LOCALHOST")
+	ThemeManager.style_comic_label(_lan_pill_lbl, 16, Color.WHITE, 4)
+	lan_pill.add_child(_lan_pill_lbl)
+
+	var sp_r := Control.new()
+	sp_r.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top_bar.add_child(sp_r)
+
+	# Right: Theme Switcher Button
 	_theme_btn = Button.new()
-	_theme_btn.custom_minimum_size.y = 42
+	_theme_btn.custom_minimum_size = Vector2(146, 46)
 	_theme_btn.pressed.connect(_cycle_menu_theme)
 	top_bar.add_child(_theme_btn)
 
-	# Collapsible Profile Drawer
-	_profile_drawer = PanelContainer.new()
-	_profile_drawer.visible = false
-	root.add_child(_profile_drawer)
-	var pd_v := VBoxContainer.new()
-	pd_v.add_theme_constant_override("separation", 10)
-	_profile_drawer.add_child(pd_v)
+	# --- MAIN TWO-COLUMN LANDSCAPE BODY ---
+	var body := HBoxContainer.new()
+	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_theme_constant_override("separation", 28)
+	outer.add_child(body)
 
-	pd_v.add_child(_make_label("Player Profile & Room Name", 16, ThemeManager.TEXT_MUTED))
+	# LEFT COLUMN: Hero Logo + Interactive Card Fan + Speech Bubble Tip
+	var left_col := VBoxContainer.new()
+	left_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left_col.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	left_col.size_flags_stretch_ratio = 0.96
+	left_col.alignment = BoxContainer.ALIGNMENT_CENTER
+	left_col.add_theme_constant_override("separation", 8)
+	body.add_child(left_col)
 
-	_name_input = LineEdit.new()
-	_name_input.placeholder_text = "Your nickname..."
-	_name_input.text = NetworkManager.local_player_name
-	_name_input.max_length = 16
-	_name_input.text_changed.connect(func(t: String):
-		var shown := t.strip_edges()
-		_profile_btn.text = "● %s ✎" % (shown if not shown.is_empty() else "Player")
-	)
-	pd_v.add_child(_name_input)
+	# Dynamic Tilted Cartoon Title
+	var logo_box := Control.new()
+	logo_box.custom_minimum_size = Vector2(460, 178)
+	logo_box.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	left_col.add_child(logo_box)
 
-	_room_input = LineEdit.new()
-	_room_input.placeholder_text = "Optional LAN room name (e.g. Living Room)"
-	_room_input.max_length = 24
-	pd_v.add_child(_room_input)
+	var uno_lbl := Label.new()
+	uno_lbl.text = "UNO!"
+	uno_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	uno_lbl.position = Vector2(30, 0)
+	uno_lbl.size = Vector2(400, 105)
+	uno_lbl.pivot_offset = Vector2(200, 52)
+	uno_lbl.rotation_degrees = -6.0
+	ThemeManager.style_comic_label(uno_lbl, 86, Color("#FFD93B"), 14)
+	logo_box.add_child(uno_lbl)
 
-	var color_row := HBoxContainer.new()
-	color_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	color_row.add_theme_constant_override("separation", 8)
-	pd_v.add_child(color_row)
+	var party_lbl := Label.new()
+	party_lbl.text = "PARTY"
+	party_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	party_lbl.position = Vector2(40, 88)
+	party_lbl.size = Vector2(380, 82)
+	party_lbl.pivot_offset = Vector2(190, 40)
+	party_lbl.rotation_degrees = -4.5
+	ThemeManager.style_comic_label(party_lbl, 64, Color("#FF7B2C"), 13)
+	logo_box.add_child(party_lbl)
 
-	for hex in ThemeManager.AVATAR_COLORS:
-		var cbtn := Button.new()
-		cbtn.custom_minimum_size = Vector2(40, 40)
-		cbtn.pressed.connect(_on_pick_color.bind(hex))
-		color_row.add_child(cbtn)
-		_color_buttons.append({"btn": cbtn, "hex": hex})
-	_refresh_color_swatches()
-
-	# Hero Title + Spotlight Badge
-	var hero_v := VBoxContainer.new()
-	hero_v.add_theme_constant_override("separation", 6)
-	root.add_child(hero_v)
-
-	var badge_center := CenterContainer.new()
-	hero_v.add_child(badge_center)
-	_spotlight_badge = PanelContainer.new()
-	_spotlight_lbl = Label.new()
-	_spotlight_lbl.text = "LAN WI-FI & HOTSPOT EDITION"
-	_spotlight_lbl.add_theme_font_size_override("font_size", 13)
-	_spotlight_badge.add_child(_spotlight_lbl)
-	badge_center.add_child(_spotlight_badge)
-
-	var title := Label.new()
-	title.text = "UNO! PARTY"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 46)
-	title.add_theme_color_override("font_color", ThemeManager.ACCENT_YELLOW)
-	hero_v.add_child(title)
-
-	# Interactive Animated Hero Card Fan Stage
-	var stage_center := CenterContainer.new()
-	root.add_child(stage_center)
+	# Interactive Animated Hero Card Fan
 	var fan_stage := Control.new()
-	fan_stage.custom_minimum_size = Vector2(430, 178)
-	stage_center.add_child(fan_stage)
+	fan_stage.custom_minimum_size = Vector2(470, 194)
+	fan_stage.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	left_col.add_child(fan_stage)
 
 	_hero_card_nodes.clear()
 	_hero_base_y.clear()
@@ -200,71 +245,240 @@ func _build_ui() -> void:
 	var mid := float(total - 1) * 0.5
 	for i in range(total):
 		var hc: Dictionary = HERO_CARDS[i]
-		var card := _build_hero_card(hc, i)
-		var base_x := 165.0 + (float(i) - mid) * 70.0
-		var base_y := 22.0 + absf(float(i) - mid) * 10.0
+		var card := UnoCardView.new()
+		card.configure({
+			"color": hc["color"],
+			"value": hc["value"],
+			"playable": true,
+			"table_card": true,
+			"min_size": Vector2(114, 160),
+		})
+		var base_x := 178.0 + (float(i) - mid) * 76.0
+		var base_y := 22.0 + absf(float(i) - mid) * 9.0
 		card.position = Vector2(base_x, base_y)
-		card.pivot_offset = Vector2(52, 74)
-		card.rotation_degrees = (float(i) - mid) * 9.0
+		card.pivot_offset = Vector2(57, 80)
+		card.rotation_degrees = (float(i) - mid) * 8.5
+		card.card_pressed.connect(func(_d: Dictionary): _on_tap_hero_card(i))
 		fan_stage.add_child(card)
 		_hero_card_nodes.append(card)
 		_hero_base_y.append(base_y)
 
-	_tip_label = _make_label("Tap any card above to flip its spotlight • Pick a UNO! preset below", 15, ThemeManager.TEXT_MUTED)
-	_tip_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	root.add_child(_tip_label)
+	# Comic Speech Bubble Tip
+	var tip_panel := PanelContainer.new()
+	var tip_sb := ThemeManager.make_panel_box(Color.WHITE, ThemeManager.INK_DARK, 18, 3, 10)
+	tip_sb.content_margin_left = 18
+	tip_sb.content_margin_right = 18
+	tip_panel.add_theme_stylebox_override("panel", tip_sb)
+	tip_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	tip_panel.custom_minimum_size.x = 420
+	left_col.add_child(tip_panel)
 
-	# Interactive Preset Quick-Selector Chips
-	_preset_chips_box = HFlowContainer.new()
-	_preset_chips_box.alignment = FlowContainer.ALIGNMENT_CENTER
-	_preset_chips_box.add_theme_constant_override("h_separation", 8)
-	_preset_chips_box.add_theme_constant_override("v_separation", 8)
-	root.add_child(_preset_chips_box)
+	_tip_label = Label.new()
+	_tip_label.text = "TAP ANY CARD ABOVE • PICK A MODE TO PLAY!"
+	_tip_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_tip_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	ThemeManager.style_comic_label(_tip_label, 14, ThemeManager.INK_DARK, 0)
+	tip_panel.add_child(_tip_label)
+
+	# RIGHT COLUMN: Cream Comic Action Card (6 Presets + 3 Big Buttons)
+	var right_wrap := CenterContainer.new()
+	right_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_wrap.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right_wrap.size_flags_stretch_ratio = 1.04
+	body.add_child(right_wrap)
+
+	var card_panel := PanelContainer.new()
+	card_panel.custom_minimum_size = Vector2(540, 0)
+	card_panel.add_theme_stylebox_override("panel", ThemeManager.make_cartoon_panel(ThemeManager.CREAM_CARD, ThemeManager.INK_DARK, 24, 4, 20, 7))
+	right_wrap.add_child(card_panel)
+
+	var card_v := VBoxContainer.new()
+	card_v.add_theme_constant_override("separation", 12)
+	card_panel.add_child(card_v)
+
+	_preset_grid = GridContainer.new()
+	_preset_grid.columns = 2
+	_preset_grid.add_theme_constant_override("h_separation", 12)
+	_preset_grid.add_theme_constant_override("v_separation", 10)
+	card_v.add_child(_preset_grid)
 	_rebuild_preset_chips()
 
-	# Primary Action Buttons
-	var host_btn := Button.new()
-	host_btn.text = "HOST LAN PARTY  (Customize UNO! Rules →)"
-	host_btn.custom_minimum_size.y = 60
-	ThemeManager.style_accent_button(host_btn, Color("#43A047"), Color.WHITE)
-	host_btn.pressed.connect(_on_host_pressed)
-	root.add_child(host_btn)
+	var sep := Control.new()
+	sep.custom_minimum_size.y = 4
+	card_v.add_child(sep)
 
-	_join_toggle_btn = Button.new()
-	_join_toggle_btn.text = "JOIN NEARBY LAN ROOM  (Scanning...)"
-	_join_toggle_btn.custom_minimum_size.y = 58
-	ThemeManager.style_accent_button(_join_toggle_btn, Color("#1E88E5"), Color.WHITE)
-	_join_toggle_btn.pressed.connect(_toggle_rooms_drawer)
-	root.add_child(_join_toggle_btn)
+	var host_btn := Button.new()
+	host_btn.text = "HOST LAN PARTY"
+	host_btn.custom_minimum_size.y = 58
+	host_btn.add_theme_font_size_override("font_size", 22)
+	ThemeManager.style_accent_button(host_btn, ThemeManager.BTN_GREEN, Color.WHITE)
+	host_btn.pressed.connect(_on_host_pressed)
+	card_v.add_child(host_btn)
+
+	_join_btn = Button.new()
+	_join_btn.text = "JOIN NEARBY ROOM  (SCANNING...)"
+	_join_btn.custom_minimum_size.y = 58
+	_join_btn.add_theme_font_size_override("font_size", 20)
+	ThemeManager.style_accent_button(_join_btn, ThemeManager.BTN_BLUE, Color.WHITE)
+	_join_btn.pressed.connect(func(): _rooms_modal.visible = true)
+	card_v.add_child(_join_btn)
 
 	var solo_btn := Button.new()
-	solo_btn.text = "QUICK PLAY VS 3 BOTS  (Instant UNO!)"
-	solo_btn.custom_minimum_size.y = 54
-	ThemeManager.style_accent_button(solo_btn, Color("#FB8C00"), Color("#0E1222"))
+	solo_btn.text = "QUICK PLAY VS 3 BOTS"
+	solo_btn.custom_minimum_size.y = 58
+	solo_btn.add_theme_font_size_override("font_size", 22)
+	ThemeManager.style_accent_button(solo_btn, ThemeManager.BTN_ORANGE, Color.WHITE)
 	solo_btn.pressed.connect(_on_quick_solo_pressed)
-	root.add_child(solo_btn)
+	card_v.add_child(solo_btn)
 
-	# Collapsible Nearby Rooms & Direct IP Drawer
-	_rooms_drawer = PanelContainer.new()
-	_rooms_drawer.visible = false
-	root.add_child(_rooms_drawer)
-	var rd_v := VBoxContainer.new()
-	rd_v.add_theme_constant_override("separation", 10)
-	_rooms_drawer.add_child(rd_v)
+	_status_label = Label.new()
+	_status_label.text = ""
+	_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	ThemeManager.style_comic_label(_status_label, 14, ThemeManager.BTN_RED, 0)
+	card_v.add_child(_status_label)
 
-	rd_v.add_child(_make_label("Nearby LAN Rooms (Same Wi-Fi or Hotspot)", 17, ThemeManager.ACCENT_GREEN))
+	# --- OVERLAY MODALS ---
+	_build_profile_modal()
+	_build_rooms_modal()
+
+
+func _build_profile_modal() -> void:
+	_profile_modal = ColorRect.new()
+	_profile_modal.visible = false
+	_profile_modal.color = Color(0.05, 0.09, 0.2, 0.62)
+	_profile_modal.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(_profile_modal)
+
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_profile_modal.add_child(center)
+
+	var box := PanelContainer.new()
+	box.custom_minimum_size = Vector2(520, 0)
+	box.add_theme_stylebox_override("panel", ThemeManager.make_cartoon_panel(ThemeManager.CREAM_CARD, ThemeManager.INK_DARK, 24, 4, 22, 8))
+	center.add_child(box)
+
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	box.add_child(v)
+
+	var hdr := HBoxContainer.new()
+	v.add_child(hdr)
+	var title := ThemeManager.make_pill_header("PLAYER PROFILE", ThemeManager.BTN_BLUE)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hdr.add_child(title)
+
+	var close_btn := Button.new()
+	close_btn.text = "✕"
+	close_btn.custom_minimum_size = Vector2(46, 44)
+	ThemeManager.style_accent_button(close_btn, ThemeManager.BTN_RED, Color.WHITE)
+	close_btn.pressed.connect(func(): _profile_modal.visible = false)
+	hdr.add_child(close_btn)
+
+	var name_lbl := Label.new()
+	name_lbl.text = "Your Nickname"
+	ThemeManager.style_comic_label(name_lbl, 15, ThemeManager.TEXT_MUTED, 0)
+	v.add_child(name_lbl)
+
+	_name_input = LineEdit.new()
+	_name_input.placeholder_text = "Enter nickname..."
+	_name_input.text = NetworkManager.local_player_name
+	_name_input.max_length = 16
+	_name_input.text_changed.connect(_on_name_changed)
+	v.add_child(_name_input)
+
+	var room_lbl := Label.new()
+	room_lbl.text = "Optional LAN Room Name"
+	ThemeManager.style_comic_label(room_lbl, 15, ThemeManager.TEXT_MUTED, 0)
+	v.add_child(room_lbl)
+
+	_room_input = LineEdit.new()
+	_room_input.placeholder_text = "e.g. Living Room Table"
+	_room_input.max_length = 24
+	v.add_child(_room_input)
+
+	var col_lbl := Label.new()
+	col_lbl.text = "Avatar Color"
+	ThemeManager.style_comic_label(col_lbl, 15, ThemeManager.TEXT_MUTED, 0)
+	v.add_child(col_lbl)
+
+	var color_row := HBoxContainer.new()
+	color_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	color_row.add_theme_constant_override("separation", 10)
+	v.add_child(color_row)
+
+	for hex in ThemeManager.AVATAR_COLORS:
+		var cbtn := Button.new()
+		cbtn.custom_minimum_size = Vector2(44, 44)
+		cbtn.pressed.connect(_on_pick_color.bind(hex))
+		color_row.add_child(cbtn)
+		_color_buttons.append({"btn": cbtn, "hex": hex})
+	_refresh_color_swatches()
+
+	var save_btn := Button.new()
+	save_btn.text = "SAVE PROFILE ✓"
+	save_btn.custom_minimum_size.y = 50
+	ThemeManager.style_accent_button(save_btn, ThemeManager.BTN_GREEN, Color.WHITE)
+	save_btn.pressed.connect(func():
+		_apply_profile()
+		_profile_modal.visible = false
+	)
+	v.add_child(save_btn)
+
+
+func _build_rooms_modal() -> void:
+	_rooms_modal = ColorRect.new()
+	_rooms_modal.visible = false
+	_rooms_modal.color = Color(0.05, 0.09, 0.2, 0.62)
+	_rooms_modal.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(_rooms_modal)
+
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_rooms_modal.add_child(center)
+
+	var box := PanelContainer.new()
+	box.custom_minimum_size = Vector2(600, 420)
+	box.add_theme_stylebox_override("panel", ThemeManager.make_cartoon_panel(ThemeManager.CREAM_CARD, ThemeManager.INK_DARK, 24, 4, 22, 8))
+	center.add_child(box)
+
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	box.add_child(v)
+
+	var hdr := HBoxContainer.new()
+	v.add_child(hdr)
+	var title := ThemeManager.make_pill_header("JOIN NEARBY LAN ROOM", ThemeManager.BTN_BLUE)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hdr.add_child(title)
+
+	var close_btn := Button.new()
+	close_btn.text = "✕"
+	close_btn.custom_minimum_size = Vector2(46, 44)
+	ThemeManager.style_accent_button(close_btn, ThemeManager.BTN_RED, Color.WHITE)
+	close_btn.pressed.connect(func(): _rooms_modal.visible = false)
+	hdr.add_child(close_btn)
+
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	v.add_child(scroll)
 
 	_rooms_list = VBoxContainer.new()
+	_rooms_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_rooms_list.add_theme_constant_override("separation", 8)
-	rd_v.add_child(_rooms_list)
+	scroll.add_child(_rooms_list)
 	_on_rooms_updated([])
 
-	rd_v.add_child(HSeparator.new())
-	rd_v.add_child(_make_label("Or Connect Directly by Host IP", 15, ThemeManager.TEXT_MUTED))
+	var manual_lbl := Label.new()
+	manual_lbl.text = "Or Connect Directly by Host IP (Same Wi-Fi / Hotspot)"
+	ThemeManager.style_comic_label(manual_lbl, 14, ThemeManager.TEXT_MUTED, 0)
+	v.add_child(manual_lbl)
 
 	var manual_row := HBoxContainer.new()
-	manual_row.add_theme_constant_override("separation", 8)
-	rd_v.add_child(manual_row)
+	manual_row.add_theme_constant_override("separation", 10)
+	v.add_child(manual_row)
 
 	_ip_input = LineEdit.new()
 	_ip_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -272,143 +486,86 @@ func _build_ui() -> void:
 	manual_row.add_child(_ip_input)
 
 	var join_ip_btn := Button.new()
-	join_ip_btn.text = "Join IP"
-	ThemeManager.style_accent_button(join_ip_btn, ThemeManager.ACCENT_BLUE)
+	join_ip_btn.text = "JOIN IP"
+	join_ip_btn.custom_minimum_size = Vector2(120, 48)
+	ThemeManager.style_accent_button(join_ip_btn, ThemeManager.BTN_GREEN, Color.WHITE)
 	join_ip_btn.pressed.connect(_on_manual_join_pressed)
 	manual_row.add_child(join_ip_btn)
 
-	# Footer Device IP & Status
-	var ips := LanDiscovery.get_local_ipv4_addresses()
-	var ip_lbl := _make_label(
-		"Device IP: %s" % (", ".join(ips) if not ips.is_empty() else "Offline / Localhost"),
-		14, ThemeManager.TEXT_MUTED
-	)
-	ip_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	root.add_child(ip_lbl)
 
-	_status_label = _make_label("", 15, ThemeManager.ACCENT_YELLOW)
-	_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	root.add_child(_status_label)
-
-
-func _build_hero_card(hc: Dictionary, idx: int) -> PanelContainer:
-	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(104, 148)
-	var bg_col := Color(hc["color"])
-	var style := ThemeManager.make_panel_box(bg_col, Color.WHITE, 14, 3, 6)
-	card.add_theme_stylebox_override("panel", style)
-
-	var vbox := VBoxContainer.new()
-	vbox.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	card.add_child(vbox)
-
-	var top_lbl := Label.new()
-	top_lbl.text = str(hc["label"])
-	top_lbl.add_theme_font_size_override("font_size", 15)
-	top_lbl.add_theme_color_override("font_color", Color.WHITE)
-	vbox.add_child(top_lbl)
-
-	var oval := PanelContainer.new()
-	oval.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	oval.add_theme_stylebox_override("panel", ThemeManager.make_panel_box(Color(1, 1, 1, 0.94), Color.TRANSPARENT, 26, 0, 4))
-	vbox.add_child(oval)
-
-	var center_lbl := Label.new()
-	center_lbl.text = str(hc["label"])
-	center_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	center_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	center_lbl.add_theme_font_size_override("font_size", 34)
-	center_lbl.add_theme_color_override("font_color", bg_col)
-	oval.add_child(center_lbl)
-
-	var bot_lbl := Label.new()
-	bot_lbl.text = str(hc["label"])
-	bot_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	bot_lbl.add_theme_font_size_override("font_size", 15)
-	bot_lbl.add_theme_color_override("font_color", Color.WHITE)
-	vbox.add_child(bot_lbl)
-
-	var btn := Button.new()
-	btn.flat = true
-	btn.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	var empty := StyleBoxEmpty.new()
-	for s_name in ["normal", "hover", "pressed", "focus"]:
-		btn.add_theme_stylebox_override(s_name, empty)
-	btn.pressed.connect(_on_tap_hero_card.bind(idx))
-	card.add_child(btn)
-	return card
+func _on_name_changed(t: String) -> void:
+	var shown := t.strip_edges()
+	var display := shown if not shown.is_empty() else "Player"
+	_profile_name_lbl.text = "%s ✎" % display.to_upper()
+	_profile_avatar.configure({
+		"name": display,
+		"color": _selected_color,
+		"diameter": 46.0,
+	})
 
 
 func _on_tap_hero_card(idx: int) -> void:
 	_popped_card_idx = -1 if _popped_card_idx == idx else idx
 	var hc: Dictionary = HERO_CARDS[idx]
-	_accent_color = Color(hc["accent"])
+	_bg.set_accent_tint(Color(hc["accent"]))
 	_tip_label.text = "%s: %s" % [hc["title"], hc["tip"]]
-	_tip_label.add_theme_color_override("font_color", _accent_color)
 	var node: Control = _hero_card_nodes[idx]
 	var tw := create_tween()
-	tw.tween_property(node, "scale", Vector2(1.14, 1.14), 0.12).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tw.tween_property(node, "scale", Vector2.ONE, 0.16)
-	_apply_menu_theme()
+	tw.tween_property(node, "scale", Vector2(1.14, 1.14), 0.10).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(node, "scale", Vector2.ONE, 0.14)
 
 
 func _rebuild_preset_chips() -> void:
-	for c in _preset_chips_box.get_children():
+	for c in _preset_grid.get_children():
 		c.queue_free()
 	for p in UnoSettings.PRESETS:
 		var pid: String = p["id"]
 		var is_sel := pid == _selected_preset_id
 		var col := Color(p["color"])
 		var btn := Button.new()
-		btn.text = p["name"]
-		btn.custom_minimum_size.y = 38
+		var short_name: String = str(SHORT_PRESET_NAMES.get(pid, p["name"]))
+		btn.text = ("★ " + short_name) if is_sel else short_name
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.custom_minimum_size.y = 46
+		btn.add_theme_font_size_override("font_size", 17)
+		ThemeManager.style_accent_button(btn, col, Color.WHITE)
 		if is_sel:
-			ThemeManager.style_accent_button(btn, col, Color.WHITE)
+			btn.add_theme_stylebox_override("normal", ThemeManager.make_button_box(col.lightened(0.08), ThemeManager.BTN_YELLOW, 16, 4, 5))
 		else:
-			ThemeManager.style_outline_button(btn, col)
+			btn.modulate = Color(1, 1, 1, 0.88)
 		btn.pressed.connect(func():
 			_selected_preset_id = pid
 			NetworkManager.game_settings = UnoSettings.get_preset_rules(pid)
-			_accent_color = col
+			_bg.set_accent_tint(col)
 			_tip_label.text = "%s — %s" % [p["name"], p["desc"]]
-			_tip_label.add_theme_color_override("font_color", ThemeManager.TEXT_PRIMARY)
 			_rebuild_preset_chips()
-			_apply_menu_theme()
 		)
-		_preset_chips_box.add_child(btn)
+		_preset_grid.add_child(btn)
 
 
 func _cycle_menu_theme() -> void:
-	var order := ["arcade", "neon", "felt"]
+	var order := ["cartoon", "sunset", "night"]
 	var idx := order.find(NetworkManager.menu_style_id)
 	NetworkManager.menu_style_id = order[(idx + 1) % order.size()]
 	_apply_menu_theme()
 
 
 func _apply_menu_theme() -> void:
-	var t: Dictionary = MENU_THEMES.get(NetworkManager.menu_style_id, MENU_THEMES["arcade"])
-	_bg_rect.color = t["bg"]
-	_theme_btn.text = "Theme: %s ✦" % t["label"]
-	ThemeManager.style_outline_button(_theme_btn, t["border"])
-	_spotlight_badge.add_theme_stylebox_override("panel", ThemeManager.make_panel_box(_accent_color.darkened(0.65), _accent_color, 18, 2, 6))
-	_spotlight_lbl.add_theme_color_override("font_color", Color.WHITE)
-	_profile_drawer.add_theme_stylebox_override("panel", ThemeManager.make_panel_box(t["surface"], t["border"], 16, 2, 14))
-	_rooms_drawer.add_theme_stylebox_override("panel", ThemeManager.make_panel_box(t["surface"], t["border"], 16, 2, 14))
-
-
-func _toggle_profile_drawer() -> void:
-	_profile_drawer.visible = not _profile_drawer.visible
-
-
-func _toggle_rooms_drawer() -> void:
-	_rooms_drawer.visible = not _rooms_drawer.visible
+	var mode := NetworkManager.menu_style_id
+	if not ["cartoon", "sunset", "night"].has(mode):
+		mode = "cartoon"
+		NetworkManager.menu_style_id = mode
+	_bg.set_mode(mode)
+	var labels := {"cartoon": "☀ DAY SKY", "sunset": "🌅 SUNSET", "night": "🌙 ARCADE"}
+	var cols := {"cartoon": ThemeManager.BTN_YELLOW, "sunset": ThemeManager.BTN_ORANGE, "night": ThemeManager.BTN_PURPLE}
+	_theme_btn.text = str(labels.get(mode, "☀ DAY SKY"))
+	ThemeManager.style_accent_button(_theme_btn, cols.get(mode, ThemeManager.BTN_YELLOW), ThemeManager.INK_DARK if mode == "cartoon" else Color.WHITE)
 
 
 func _on_pick_color(hex: String) -> void:
 	_selected_color = hex
 	_refresh_color_swatches()
-	ThemeManager.style_outline_button(_profile_btn, Color(_selected_color))
+	_on_name_changed(_name_input.text)
 
 
 func _refresh_color_swatches() -> void:
@@ -416,12 +573,12 @@ func _refresh_color_swatches() -> void:
 		var btn: Button = item["btn"]
 		var hex: String = item["hex"]
 		var col := Color(hex)
-		var border := Color.WHITE if hex == _selected_color else Color.TRANSPARENT
-		btn.add_theme_stylebox_override("normal", ThemeManager.make_button_box(col, border, 20))
-		btn.add_theme_stylebox_override("hover", ThemeManager.make_button_box(col.lightened(0.1), border, 20))
-		btn.add_theme_stylebox_override("pressed", ThemeManager.make_button_box(col, Color.WHITE, 20))
+		var border := ThemeManager.BTN_YELLOW if hex == _selected_color else ThemeManager.INK_DARK
+		btn.add_theme_stylebox_override("normal", ThemeManager.make_button_box(col, border, 22, 3, 3))
+		btn.add_theme_stylebox_override("hover", ThemeManager.make_button_box(col.lightened(0.1), border, 22, 3, 3))
+		btn.add_theme_stylebox_override("pressed", ThemeManager.make_button_box(col, ThemeManager.BTN_YELLOW, 22, 3, 2))
 		btn.text = "✓" if hex == _selected_color else ""
-		btn.add_theme_color_override("font_color", Color("#0E1222"))
+		btn.add_theme_color_override("font_color", Color.WHITE)
 
 
 func _apply_profile() -> void:
@@ -431,14 +588,14 @@ func _apply_profile() -> void:
 
 func _on_host_pressed() -> void:
 	_apply_profile()
-	_status_label.text = "Creating UNO! LAN room..."
+	_status_label.text = "Creating UNO! Party LAN room..."
 	LanDiscovery.stop_listening()
 	NetworkManager.host_room(_room_input.text)
 
 
 func _on_quick_solo_pressed() -> void:
 	_apply_profile()
-	_status_label.text = "Launching Quick Solo UNO! vs 3 Bots..."
+	_status_label.text = "Dealing 4-Player UNO! Party vs 3 Bots..."
 	LanDiscovery.stop_listening()
 	NetworkManager.start_quick_solo(_selected_preset_id, 3)
 
@@ -446,23 +603,25 @@ func _on_quick_solo_pressed() -> void:
 func _on_manual_join_pressed() -> void:
 	_apply_profile()
 	var ip := _ip_input.text.strip_edges()
+	_rooms_modal.visible = false
 	_status_label.text = "Connecting to %s..." % ip
 	NetworkManager.join_room(ip)
 
 
 func _on_join_discovered(ip: String, port: int) -> void:
 	_apply_profile()
-	_status_label.text = "Joining UNO! room at %s..." % ip
+	_rooms_modal.visible = false
+	_status_label.text = "Joining UNO! Party room at %s..." % ip
 	NetworkManager.join_room(ip, port)
 
 
 func _on_rooms_updated(rooms: Array) -> void:
 	_discovered_count = rooms.size()
-	if _join_toggle_btn != null:
+	if _join_btn != null:
 		if _discovered_count > 0:
-			_join_toggle_btn.text = "JOIN NEARBY LAN ROOM  (%d Found!)" % _discovered_count
+			_join_btn.text = "JOIN NEARBY ROOM  (%d FOUND!)" % _discovered_count
 		else:
-			_join_toggle_btn.text = "JOIN NEARBY LAN ROOM  (Tap / Direct IP)"
+			_join_btn.text = "JOIN NEARBY ROOM  (DIRECT IP)"
 
 	if _rooms_list == null:
 		return
@@ -470,13 +629,20 @@ func _on_rooms_updated(rooms: Array) -> void:
 		c.queue_free()
 
 	if rooms.is_empty():
-		var empty_lbl := _make_label("No LAN rooms found yet. Make sure everyone is on the same Wi-Fi or phone hotspot.", 14, ThemeManager.TEXT_MUTED)
-		_rooms_list.add_child(empty_lbl)
+		var empty_panel := PanelContainer.new()
+		empty_panel.add_theme_stylebox_override("panel", ThemeManager.make_panel_box(ThemeManager.CREAM_SLOT, ThemeManager.CREAM_BORDER, 14, 2, 14))
+		var empty_lbl := Label.new()
+		empty_lbl.text = "No LAN rooms found yet.\nMake sure everyone is on the same Wi-Fi or phone hotspot, or enter a Host IP below."
+		empty_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		empty_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		ThemeManager.style_comic_label(empty_lbl, 14, ThemeManager.TEXT_MUTED, 0)
+		empty_panel.add_child(empty_lbl)
+		_rooms_list.add_child(empty_panel)
 		return
 
 	for room in rooms:
 		var card := PanelContainer.new()
-		card.add_theme_stylebox_override("panel", ThemeManager.make_panel_box(ThemeManager.SURFACE_ALT, ThemeManager.ACCENT_BLUE, 14, 2, 12))
+		card.add_theme_stylebox_override("panel", ThemeManager.make_panel_box(ThemeManager.CREAM_SLOT, ThemeManager.INK_DARK, 16, 3, 12))
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 10)
 		card.add_child(row)
@@ -485,21 +651,26 @@ func _on_rooms_updated(rooms: Array) -> void:
 		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(info)
 
-		info.add_child(_make_label(str(room.get("room_name", "UNO! Table")), 18, ThemeManager.TEXT_PRIMARY))
-		info.add_child(_make_label(
-			"%s • %d/%d players • %s" % [
-				str(room.get("ip", "")),
-				int(room.get("players", 1)),
-				int(room.get("max_players", 8)),
-				str(room.get("preset_name", "Classic UNO!")),
-			],
-			13, ThemeManager.TEXT_MUTED
-		))
+		var r_name := Label.new()
+		r_name.text = str(room.get("room_name", "UNO! Party Table"))
+		ThemeManager.style_comic_label(r_name, 17, ThemeManager.INK_DARK, 0)
+		info.add_child(r_name)
+
+		var r_meta := Label.new()
+		r_meta.text = "%s • %d/%d players • %s" % [
+			str(room.get("ip", "")),
+			int(room.get("players", 1)),
+			int(room.get("max_players", 8)),
+			str(room.get("preset_name", "Classic UNO!")),
+		]
+		ThemeManager.style_comic_label(r_meta, 13, ThemeManager.TEXT_MUTED, 0)
+		info.add_child(r_meta)
 
 		var btn := Button.new()
-		btn.text = "In Game" if bool(room.get("in_game", false)) else "Join"
+		btn.text = "IN GAME" if bool(room.get("in_game", false)) else "JOIN"
 		btn.disabled = bool(room.get("in_game", false))
-		ThemeManager.style_accent_button(btn, ThemeManager.ACCENT_BLUE)
+		btn.custom_minimum_size = Vector2(104, 44)
+		ThemeManager.style_accent_button(btn, ThemeManager.BTN_GREEN, Color.WHITE)
 		btn.pressed.connect(_on_join_discovered.bind(str(room["ip"]), int(room.get("port", NetworkManager.GAME_PORT))))
 		row.add_child(btn)
 		_rooms_list.add_child(card)
@@ -514,12 +685,3 @@ func _on_connection_succeeded() -> void:
 func _on_connection_failed(reason: String) -> void:
 	_status_label.text = reason
 	LanDiscovery.start_listening()
-
-
-func _make_label(text: String, font_size: int, color: Color) -> Label:
-	var lbl := Label.new()
-	lbl.text = text
-	lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	lbl.add_theme_font_size_override("font_size", font_size)
-	lbl.add_theme_color_override("font_color", color)
-	return lbl

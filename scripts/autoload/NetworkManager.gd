@@ -19,8 +19,8 @@ const MAX_PLAYERS := 8
 
 var local_player_name: String = "Player"
 var local_avatar_color: String = "#4DABF7"
-var room_name: String = "UNO! LAN Party"
-var menu_style_id: String = "arcade" # "arcade" | "neon" | "felt"
+var room_name: String = "UNO! Party"
+var menu_style_id: String = "cartoon" # "cartoon" | "sunset" | "night"
 
 var players: Dictionary = {} # peer_id (int, negative for bots) -> {id, name, color, ready, is_bot}
 var selected_mode_id: String = "uno"

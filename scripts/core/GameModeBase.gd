@@ -107,6 +107,7 @@ func create_card_view() -> Control:
 
 func clear_children(node: Node) -> void:
 	for child in node.get_children():
+		node.remove_child(child)
 		child.queue_free()
 
 
@@ -121,45 +122,47 @@ func make_section_label(text: String, font_size: int = 18, color: Color = ThemeM
 
 func make_result_banner(won: bool, title: String, subtitle: String, on_restart: Callable) -> PanelContainer:
 	var panel := PanelContainer.new()
-	var accent := ThemeManager.ACCENT_GREEN if won else ThemeManager.ACCENT_RED
-	panel.add_theme_stylebox_override("panel", ThemeManager.make_panel_box(ThemeManager.SURFACE, accent, 18, 3, 18))
+	var accent := ThemeManager.BTN_GREEN if won else ThemeManager.BTN_RED
+	panel.custom_minimum_size = Vector2(460, 0)
+	panel.add_theme_stylebox_override("panel", ThemeManager.make_cartoon_panel(ThemeManager.CREAM_CARD, ThemeManager.BTN_YELLOW, 24, 5, 22, 8))
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 10)
+	vbox.add_theme_constant_override("separation", 12)
 	panel.add_child(vbox)
 
 	var t_lbl := Label.new()
-	t_lbl.text = title
+	t_lbl.text = "🏆 " + title
 	t_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	t_lbl.add_theme_font_size_override("font_size", 28)
-	t_lbl.add_theme_color_override("font_color", accent)
+	ThemeManager.style_comic_label(t_lbl, 30, ThemeManager.BTN_ORANGE, 6)
 	vbox.add_child(t_lbl)
 
 	var s_lbl := Label.new()
 	s_lbl.text = subtitle
 	s_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	s_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	s_lbl.add_theme_font_size_override("font_size", 18)
+	ThemeManager.style_comic_label(s_lbl, 17, ThemeManager.INK_DARK, 0)
 	vbox.add_child(s_lbl)
 
 	if is_host_mode:
 		var hbox := HBoxContainer.new()
 		hbox.alignment = BoxContainer.ALIGNMENT_CENTER
-		hbox.add_theme_constant_override("separation", 12)
+		hbox.add_theme_constant_override("separation", 14)
 		vbox.add_child(hbox)
 
 		var again_btn := Button.new()
-		again_btn.text = "Play Again"
-		ThemeManager.style_accent_button(again_btn, accent)
+		again_btn.text = "PLAY AGAIN"
+		again_btn.custom_minimum_size = Vector2(168, 52)
+		ThemeManager.style_accent_button(again_btn, accent, Color.WHITE)
 		again_btn.pressed.connect(on_restart)
 		hbox.add_child(again_btn)
 
 		var lobby_btn := Button.new()
-		lobby_btn.text = "Switch Game"
-		ThemeManager.style_outline_button(lobby_btn, ThemeManager.BORDER_SUBTLE)
+		lobby_btn.text = "BACK TO LOBBY"
+		lobby_btn.custom_minimum_size = Vector2(168, 52)
+		ThemeManager.style_accent_button(lobby_btn, ThemeManager.BTN_BLUE, Color.WHITE)
 		lobby_btn.pressed.connect(func(): NetworkManager.request_return_to_lobby())
 		hbox.add_child(lobby_btn)
 	else:
-		var wait_lbl := make_section_label("Waiting for host to replay or switch game...", 16, ThemeManager.TEXT_MUTED)
+		var wait_lbl := make_section_label("Waiting for host to replay or return to lobby...", 15, ThemeManager.TEXT_MUTED)
 		wait_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		vbox.add_child(wait_lbl)
 
