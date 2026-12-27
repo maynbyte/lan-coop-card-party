@@ -56,7 +56,8 @@ func configure(data: Dictionary) -> void:
 	card_data = data.duplicate(true)
 	if data.has("min_size"):
 		custom_minimum_size = data["min_size"]
-		size = data["min_size"]
+		if is_equal_approx(anchor_left, anchor_right) and is_equal_approx(anchor_top, anchor_bottom):
+			size = data["min_size"]
 	if is_node_ready():
 		_sync_button()
 		queue_redraw()
@@ -106,15 +107,17 @@ func _draw() -> void:
 	var playable := bool(card_data.get("playable", true))
 	var is_jump := bool(card_data.get("jump_in", false))
 	var is_deck := bool(card_data.get("deck_stack", false))
+	var is_urgent_draw := bool(card_data.get("urgent_draw", false))
 	var is_table_card := bool(card_data.get("table_card", false))
 	var radius := int(maxf(8.0, w * 0.13))
 
-	# Golden playable / Jump-In aura glow behind the card
-	if not is_mini and not is_table_card and playable and (not is_back or _hovered):
+	# Golden playable / Jump-In / Urgent Draw aura glow behind the card
+	if not is_mini and not is_table_card and playable and (not is_back or _hovered or is_urgent_draw):
+		var pad_g := 9.0 if is_urgent_draw else 5.0
 		var glow_sb := StyleBoxFlat.new()
-		glow_sb.bg_color = Color(1.0, 0.87, 0.22, 0.55 if (is_jump or _hovered) else 0.36)
-		glow_sb.set_corner_radius_all(radius + 5)
-		draw_style_box(glow_sb, Rect2(Vector2(-5, -5), size + Vector2(10, 10)))
+		glow_sb.bg_color = Color(1.0, 0.87, 0.22, 0.72 if is_urgent_draw else (0.55 if (is_jump or _hovered) else 0.36))
+		glow_sb.set_corner_radius_all(radius + int(pad_g))
+		draw_style_box(glow_sb, Rect2(Vector2(-pad_g, -pad_g), size + Vector2(pad_g * 2.0, pad_g * 2.0)))
 
 	# Stacked deck thickness effect for Draw Pile
 	if is_deck:

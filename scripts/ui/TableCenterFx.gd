@@ -24,9 +24,9 @@ func _process(delta: float) -> void:
 
 func _draw() -> void:
 	var c := size * 0.5
-	var rx := minf(size.x * 0.44, 215.0)
-	var ry := minf(size.y * 0.44, 128.0)
-	if rx < 40.0 or ry < 30.0:
+	var rx := minf(size.x * 0.43, 178.0)
+	var ry := minf(size.y * 0.44, 98.0)
+	if rx < 36.0 or ry < 26.0:
 		return
 
 	# Draw two sweeping curved arcs with arrowheads on opposite sides
