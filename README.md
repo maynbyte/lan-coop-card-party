@@ -74,12 +74,17 @@ godot --headless --path . res://tests/TestRunner.tscn
 
 ---
 
-## Building the Android APK
+## Getting / Building the Android APK
 
+### Download Ready-to-Install APK
+- **GitHub Releases:** Download `lan-coop-card-party.apk` directly from the [Releases](https://github.com/maynbyte/lan-coop-card-party/releases) page on your Android phone.
+- **GitHub Actions (Latest Build):** Every push to `main` (or manual trigger of **Build Android APK** in the **Actions** tab) automatically builds and uploads a fresh `lan-coop-card-party-apk` artifact.
+
+### Build Locally in Godot 4.8
 `export_presets.cfg` is preconfigured with the required Android LAN permissions (`INTERNET`, `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`, `CHANGE_WIFI_MULTICAST_STATE`) and `*.json` deck filters.
 
 1. Install **Godot 4.8** and download Android Export Templates (**Editor → Manage Export Templates**).
-2. Configure **Android SDK** & a **Debug Keystore** in **Editor → Editor Settings → Export → Android** (see [Godot Android Export Docs](https://docs.godotengine.org/en/stable/tutorials/export/exporting_for_android.html)).
+2. Configure **Android SDK** (including `build-tools;36.1.0`) & a **Debug Keystore** in **Editor → Editor Settings → Export → Android** (see [Godot Android Export Docs](https://docs.godotengine.org/en/stable/tutorials/export/exporting_for_android.html)).
 3. Open **Project → Export…**, select the **Android** preset, and click **Export Project…** to generate `build/lan-coop-card-party.apk`.
 4. Share the APK with your friends (or install via `adb install build/lan-coop-card-party.apk`).
 
