@@ -12,7 +12,14 @@ var roster: Dictionary = {}
 var ordered_player_ids: Array = []
 var latest_state: Dictionary = {}
 
+var bot_turn_delay: float = 1.95
 var _bot_think_timer: float = 0.0
+var _bot_extra_pause: float = 0.0
+
+
+func reset_bot_think_timer(extra_pause: float = 0.0) -> void:
+	_bot_think_timer = 0.0
+	_bot_extra_pause = maxf(0.0, extra_pause)
 
 
 func setup_mode(p_is_host: bool, p_local_peer_id: int, p_roster: Dictionary, p_ordered_ids: Array) -> void:
@@ -31,8 +38,9 @@ func _process(delta: float) -> void:
 	if is_host_mode:
 		host_tick(delta)
 		_bot_think_timer += delta
-		if _bot_think_timer >= 1.2:
+		if _bot_think_timer >= (bot_turn_delay + _bot_extra_pause):
 			_bot_think_timer = 0.0
+			_bot_extra_pause = 0.0
 			host_bot_tick()
 
 

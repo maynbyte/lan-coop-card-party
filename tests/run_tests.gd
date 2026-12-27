@@ -541,8 +541,11 @@ func _test_audio() -> void:
 	add_child(bot_mode)
 	bot_mode.setup_mode(true, 1, bot_roster, [1, -1])
 	bot_mode._turn_idx = 1 # Bot Ada's turn
+	bot_mode.reset_bot_think_timer(0.0)
 	bot_mode._hands[-1] = [{"uid": 9950, "color": "Wild", "value": "WILD"}, {"uid": 9951, "color": "Red", "value": "3"}]
-	bot_mode._process(1.3)
+	bot_mode._process(0.6)
+	_assert(bot_mode._current_pid() == -1, "Bot waits a calm beat so players can follow card animations")
+	bot_mode._process(1.5)
 	_assert(bot_mode._current_pid() == 1 and bot_mode._hands[-1].size() == 1, "Bot plays automatically during _process() instead of freezing")
 	# Geometry sanity: upper-left Draw Deck bottom (y=166) stays cleanly above left opponent seat top (anchor 0.34 * 576 = 195.8)
 	_assert(bot_mode._draw_deck_corner.offset_bottom < 576.0 * bot_mode._seat_left_box.anchor_top, "Upper-left Draw Deck stays cleanly above left opponent avatar with no overlap")

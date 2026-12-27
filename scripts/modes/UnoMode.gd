@@ -754,6 +754,13 @@ func _effective_turn_limit() -> int:
 func _reset_turn_timer() -> void:
 	_turn_time_left = float(_effective_turn_limit())
 	_timer_sync_accum = 0.0
+	var in_final_min := int(_rules.get("match_timer", 180)) > 0 and _match_time_left <= 60.0
+	bot_turn_delay = 1.30 if in_final_min else 1.95
+	var extra_pause := 0.0
+	var ev_val := str(_last_event.get("value", ""))
+	if ev_val in ["SKIP", "SKIP_ALL", "REVERSE", "DRAW2", "WILD4", "WILD6", "WILD10", "DISCARD_ALL"] or bool(_last_event.get("seven_zero", false)):
+		extra_pause = 0.65
+	reset_bot_think_timer(extra_pause)
 
 
 func _find_auto_play_index(pid: int) -> int:
@@ -1460,6 +1467,8 @@ static func sound_changes(previous: Dictionary, state: Dictionary, hints_enabled
 
 
 func apply_state(state: Dictionary) -> void:
+	var had_prev_state := not latest_state.is_empty()
+	var was_my_turn := bool(latest_state.get("is_my_turn", false))
 	for cue: String in sound_changes(latest_state, state, PlayerSettings.draw_hint_arrow):
 		AudioManager.play(cue)
 	super.apply_state(state)
@@ -1473,6 +1482,10 @@ func apply_state(state: Dictionary) -> void:
 	var rules: Dictionary = state.get("rules", {})
 	var my_hand: Array = state.get("my_hand", [])
 	var final_minute := bool(state.get("final_minute", false))
+
+	if had_prev_state and not was_my_turn and is_my_turn and not game_over and is_inside_tree() and _fx_layer != null:
+		var sz := size if (size.x >= 100.0 and size.y >= 100.0) else Vector2(1024.0, 576.0)
+		_spawn_comic_burst("✨ YOUR TURN!", Color("#FFE066"), Vector2(sz.x * 0.50, sz.y * 0.62))
 
 	var can_draw := _can_draw(state)
 	var needs_draw := _needs_draw(state)
@@ -1921,12 +1934,18 @@ func _layout_local_hand_fan() -> void:
 		var playable := bool(cv.card_data.get("playable", false))
 		var arc_drop := norm * norm * 14.0
 		var lift := -34.0 if playable else 4.0
+		var target_pos := Vector2(start_x + float(i) * step, base_y + arc_drop + lift)
 		cv.custom_minimum_size = Vector2(cw, ch)
 		cv.size = Vector2(cw, ch)
 		cv.pivot_offset = Vector2(cw * 0.5, ch * 0.65)
-		cv.position = Vector2(start_x + float(i) * step, base_y + arc_drop + lift)
 		cv.rotation_degrees = norm * minf(11.0, float(n) * 1.8)
 		cv.z_index = i + (20 if playable else 0)
+		if playable and is_inside_tree():
+			cv.position = target_pos + Vector2(0, 14.0)
+			var tw := cv.create_tween()
+			tw.tween_property(cv, "position", target_pos, 0.24).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		else:
+			cv.position = target_pos
 
 
 # --- In-Game Emotes & Juicy Seat-Targeted Action Animations + SFX ---
@@ -2074,7 +2093,7 @@ func _play_event_animation(ev: Dictionary) -> void:
 				if victim_pid != 0:
 					var volley := mini(dv, 4)
 					for vi in range(volley):
-						_animate_flying_card(deck_pos, victim_pos, {}, true, 0.11 * float(vi))
+						_animate_flying_card(deck_pos, victim_pos, {}, true, 0.24 + 0.18 * float(vi))
 				_micro_shake()
 			elif val == "WILD":
 				_spawn_shockwave(center_pos, col, true)
@@ -2095,7 +2114,7 @@ func _play_event_animation(ev: Dictionary) -> void:
 			var draw_to := Vector2(sz.x * 0.52, sz.y * 0.86) if actor_pid == local_peer_id else actor_pos
 			var volley := clampi(cnt, 1, 4)
 			for vi in range(volley):
-				_animate_flying_card(deck_pos, draw_to, {}, true, 0.09 * float(vi))
+				_animate_flying_card(deck_pos, draw_to, {}, true, 0.16 * float(vi))
 			if AudioManager != null:
 				AudioManager.play("whoosh")
 			if bool(ev.get("penalty", false)):
@@ -2117,8 +2136,8 @@ func _play_event_animation(ev: Dictionary) -> void:
 			if AudioManager != null:
 				AudioManager.play("catch_alarm")
 			_spawn_shockwave(tpos, Color("#FF2A4B"), false)
-			_animate_flying_card(deck_pos, tpos, {}, true, 0.0)
-			_animate_flying_card(deck_pos, tpos, {}, true, 0.14)
+			_animate_flying_card(deck_pos, tpos, {}, true, 0.12)
+			_animate_flying_card(deck_pos, tpos, {}, true, 0.32)
 			_spawn_comic_burst("🚨 CAUGHT %s! +2!" % tname, Color("#FF4D4F"), tpos.lerp(center_pos, 0.4))
 			_micro_shake()
 			if PlayerSettings != null:
@@ -2140,11 +2159,11 @@ func _animate_flying_card(from_pos: Vector2, to_pos: Vector2, card: Dictionary, 
 	fly.pivot_offset = fly.size * 0.5
 	fly.position = from_pos - fly.pivot_offset
 	fly.rotation_degrees = -24.0
-	fly.scale = Vector2(1.06, 1.06)
+	fly.scale = Vector2(1.04, 1.04)
 	fly.visible = delay <= 0.0
 	_fx_layer.add_child(fly)
 
-	var mid_pos := from_pos.lerp(to_pos, 0.5) + Vector2(0, -64.0) - fly.pivot_offset
+	var mid_pos := from_pos.lerp(to_pos, 0.5) + Vector2(0, -76.0) - fly.pivot_offset
 	var end_pos := to_pos - fly.pivot_offset
 	var tw := fly.create_tween()
 	if delay > 0.0:
@@ -2154,13 +2173,14 @@ func _animate_flying_card(from_pos: Vector2, to_pos: Vector2, card: Dictionary, 
 			if AudioManager != null:
 				AudioManager.play("whoosh")
 		)
-	tw.tween_property(fly, "position", mid_pos, 0.16).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-	tw.parallel().tween_property(fly, "rotation_degrees", -4.0, 0.16)
-	tw.parallel().tween_property(fly, "scale", Vector2(1.14, 1.14), 0.16)
-	tw.tween_property(fly, "position", end_pos, 0.18).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
-	tw.parallel().tween_property(fly, "rotation_degrees", 8.0, 0.18)
-	tw.parallel().tween_property(fly, "scale", Vector2(0.95, 0.95), 0.18)
-	tw.tween_property(fly, "modulate:a", 0.0, 0.08)
+	# Graceful, readable parabolic arc (~0.56s flight + gentle settle)
+	tw.tween_property(fly, "position", mid_pos, 0.27).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(fly, "rotation_degrees", -4.0, 0.27)
+	tw.parallel().tween_property(fly, "scale", Vector2(1.18, 1.18), 0.27)
+	tw.tween_property(fly, "position", end_pos, 0.29).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+	tw.parallel().tween_property(fly, "rotation_degrees", 8.0, 0.29)
+	tw.parallel().tween_property(fly, "scale", Vector2(0.96, 0.96), 0.29)
+	tw.tween_property(fly, "modulate:a", 0.0, 0.14)
 	tw.tween_callback(fly.queue_free)
 
 
@@ -2181,13 +2201,13 @@ func _spawn_shockwave(pos: Vector2, col: Color, rainbow: bool) -> void:
 		ring.scale = Vector2(0.5, 0.5)
 		_fx_layer.add_child(ring)
 
-		var target_scale := 4.4 - float(idx) * 0.55
+		var target_scale := 4.6 - float(idx) * 0.55
 		var tw := ring.create_tween()
 		if idx > 0:
-			tw.tween_interval(0.05 * float(idx))
+			tw.tween_interval(0.08 * float(idx))
 		tw.set_parallel(true)
-		tw.tween_property(ring, "scale", Vector2(target_scale, target_scale), 0.55).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-		tw.tween_property(ring, "modulate:a", 0.0, 0.55).set_trans(Tween.TRANS_SINE)
+		tw.tween_property(ring, "scale", Vector2(target_scale, target_scale), 0.85).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		tw.tween_property(ring, "modulate:a", 0.0, 0.85).set_trans(Tween.TRANS_SINE)
 		tw.chain().tween_callback(ring.queue_free)
 
 
@@ -2196,8 +2216,9 @@ func _animate_center_pop() -> void:
 		return
 	_discard_stage.pivot_offset = _discard_stage.size * 0.5
 	var tw := _discard_stage.create_tween()
-	tw.tween_property(_discard_stage, "scale", Vector2(1.18, 1.18), 0.10).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tw.tween_property(_discard_stage, "scale", Vector2.ONE, 0.15).set_trans(Tween.TRANS_SINE)
+	tw.tween_interval(0.36)
+	tw.tween_property(_discard_stage, "scale", Vector2(1.20, 1.20), 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(_discard_stage, "scale", Vector2.ONE, 0.22).set_trans(Tween.TRANS_SINE)
 
 
 func _spawn_comic_burst(text: String, color: Color, pos: Vector2) -> void:
@@ -2214,11 +2235,11 @@ func _spawn_comic_burst(text: String, color: Color, pos: Vector2) -> void:
 	_fx_layer.add_child(lbl)
 
 	var tw := lbl.create_tween()
-	tw.tween_property(lbl, "scale", Vector2(1.20, 1.20), 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tw.tween_property(lbl, "scale", Vector2.ONE, 0.10)
-	tw.tween_interval(0.62)
-	tw.parallel().tween_property(lbl, "position:y", lbl.position.y - 38.0, 0.34)
-	tw.parallel().tween_property(lbl, "modulate:a", 0.0, 0.34)
+	tw.tween_property(lbl, "scale", Vector2(1.20, 1.20), 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(lbl, "scale", Vector2.ONE, 0.14)
+	tw.tween_interval(0.95)
+	tw.parallel().tween_property(lbl, "position:y", lbl.position.y - 42.0, 0.44)
+	tw.parallel().tween_property(lbl, "modulate:a", 0.0, 0.44)
 	tw.tween_callback(lbl.queue_free)
 
 
@@ -2226,10 +2247,10 @@ func _micro_shake() -> void:
 	if _table_bg == null:
 		return
 	var tw := _table_bg.create_tween()
-	tw.tween_property(_table_bg, "position", Vector2(-6, 4), 0.04)
-	tw.tween_property(_table_bg, "position", Vector2(6, -4), 0.04)
-	tw.tween_property(_table_bg, "position", Vector2(-4, -2), 0.04)
-	tw.tween_property(_table_bg, "position", Vector2.ZERO, 0.04)
+	tw.tween_property(_table_bg, "position", Vector2(-6, 4), 0.06)
+	tw.tween_property(_table_bg, "position", Vector2(6, -4), 0.06)
+	tw.tween_property(_table_bg, "position", Vector2(-4, -2), 0.06)
+	tw.tween_property(_table_bg, "position", Vector2.ZERO, 0.06)
 
 
 func _on_hand_card_tapped(card: Dictionary) -> void:
