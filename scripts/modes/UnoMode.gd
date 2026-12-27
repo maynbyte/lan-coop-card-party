@@ -964,6 +964,22 @@ func _record_event(ev_type: String, actor_pid: int, extra: Dictionary = {}) -> v
 	_last_event = ev
 
 
+func _can_player_call_uno(pid: int) -> bool:
+	if _game_over or not _hands.has(pid) or bool(_eliminated.get(pid, false)):
+		return false
+	if bool(_uno_safe.get(pid, false)):
+		return false
+	var hand: Array = _hands[pid]
+	var cnt := hand.size()
+	if cnt == 1:
+		return true
+	if cnt == 2:
+		for c in hand:
+			if bool(_can_play_card(pid, c)["ok"]):
+				return true
+	return false
+
+
 func handle_action(sender_id: int, action: Dictionary) -> void:
 	var a_type := str(action.get("type", ""))
 	if a_type == "restart" and sender_id == 1:
@@ -977,22 +993,14 @@ func handle_action(sender_id: int, action: Dictionary) -> void:
 
 	match a_type:
 		"call_uno":
-			var is_turn := (sender_id == _current_pid())
-			if _hands[sender_id].size() <= 2:
-				if not bool(_uno_safe.get(sender_id, false)):
-					_mark_sound("call")
-				_uno_safe[sender_id] = true
-				_log_line = "🔥 %s shouted UNO!!" % pname
-				_record_event("call_uno", sender_id, {"safe": true})
-				NetworkManager.broadcast_toast("%s shouted UNO!!" % pname, "#FFD43B")
-				sync_all_peers()
-			elif is_turn:
-				# Clickable anytime on your turn for instant hype & UNO callout feedback!
-				_mark_sound("call")
-				_log_line = "🔥 %s shouts UNO!" % pname
-				_record_event("call_uno", sender_id, {"safe": false})
-				NetworkManager.broadcast_toast("🔥 %s shouts UNO!" % pname, "#FFD43B")
-				sync_all_peers()
+			if not _can_player_call_uno(sender_id):
+				return
+			_mark_sound("call")
+			_uno_safe[sender_id] = true
+			_log_line = "🔥 %s shouted UNO!!" % pname
+			_record_event("call_uno", sender_id, {"safe": true})
+			NetworkManager.broadcast_toast("🔥 %s shouted UNO!!" % pname, "#FFD43B")
+			sync_all_peers()
 
 		"catch_uno":
 			if not bool(_rules.get("uno_penalty", true)):
@@ -1066,6 +1074,7 @@ func handle_action(sender_id: int, action: Dictionary) -> void:
 			})
 			if is_bot(sender_id) and _hands[sender_id].size() == 1 and _uno_safe.get(sender_id, false):
 				_sounds.append("call")
+				NetworkManager.broadcast_toast("🔥 %s shouted UNO!!" % pname, "#FFD43B")
 
 			# Update UNO! vulnerability
 			if _hands[sender_id].size() > 1:
@@ -1377,9 +1386,7 @@ func get_state_for_peer(peer_id: int) -> Dictionary:
 		my_hand_view.append(c)
 
 	var is_turn_now := (peer_id == cur_pid) and (not _game_over) and (not bool(_eliminated.get(peer_id, false)))
-	var can_call_uno := (not _game_over) and (
-		is_turn_now or (bool(_rules.get("uno_penalty", true)) and raw_hand.size() <= 2 and raw_hand.size() >= 1 and (not bool(_uno_safe.get(peer_id, false))))
-	)
+	var can_call_uno := _can_player_call_uno(peer_id)
 
 	# Last up to 3 thrown cards so center stack displays real recent cards played!
 	var recent_discard: Array = []

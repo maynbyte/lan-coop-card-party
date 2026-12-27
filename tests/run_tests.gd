@@ -80,9 +80,9 @@ func _test_uno_classic() -> void:
 	var st := mode.get_state_for_peer(1)
 	_assert(st["my_hand"].size() == 7, "Classic UNO deals 7 cards each")
 	_assert(st["is_my_turn"] == true, "Player 1 goes first")
+	_assert(not bool(st["can_call_uno"]), "Cannot shout UNO! with 7 cards")
 	mode.handle_action(1, {"type": "call_uno"})
-	var shouted := mode.get_state_for_peer(2)
-	_assert(shouted["sounds"] == ["call"] and not shouted["last_event"]["safe"], "On-turn shout sounds without granting immunity")
+	_assert(mode.get_state_for_peer(2)["sounds"] != ["call"], "Premature UNO! shout at 7 cards is ignored")
 
 	# Force a Wild card and play it with chosen color Blue
 	mode._hands[1][0] = {"uid": 9001, "color": "Wild", "value": "WILD"}
@@ -95,11 +95,18 @@ func _test_uno_classic() -> void:
 	mode.handle_action(2, {"type": "play_card", "card_index": 0})
 	_assert(mode._direction == -1 and mode._current_pid() == 1, "Reverse flips direction back to Player 1")
 
-	# UNO! Catch penalty when Player 1 drops to 1 card without calling UNO
+	# Shouting UNO! is allowed when holding 2 cards with a playable card!
 	mode._hands[1] = [
 		{"uid": 9003, "color": "Blue", "value": "5"},
 		{"uid": 9004, "color": "Green", "value": "9"},
 	]
+	mode._uno_safe[1] = false
+	_assert(bool(mode.get_state_for_peer(1)["can_call_uno"]), "UNO! is enabled with 2 cards when 1 card is playable")
+	mode.handle_action(1, {"type": "call_uno"})
+	var shouted := mode.get_state_for_peer(2)
+	_assert(shouted["sounds"] == ["call"] and bool(shouted["last_event"]["safe"]), "Shouting UNO! at 2 playable cards triggers vocal call SFX and arms protection")
+
+	# UNO! Catch penalty when Player 1 drops to 1 card without calling UNO
 	mode._uno_safe[1] = false
 	mode.handle_action(1, {"type": "play_card", "card_index": 0})
 	_assert(mode._hands[1].size() == 1, "Player 1 now holds 1 card")
@@ -292,9 +299,9 @@ func _test_full_ui_and_quick_solo() -> void:
 		"4-player tabletop places opponents at Left, Top, and Right seats"
 	)
 	_assert(active._hand_fan_stage.get_child_count() == 7, "Local player hand fan renders 7 cards")
-	_assert(active._uno_starburst_btn.is_active, "UNO! starburst button is clickable anytime on your turn")
+	_assert(not active._uno_starburst_btn.is_active, "UNO! starburst button is disabled at 7 cards")
 
-	# Draw Arrow UX: 0 matching cards -> bouncing pointing arrow + hint appear at lower-left deck
+	# Draw Arrow UX: 0 matching cards -> bouncing pointing arrow + hint appear, and UNO! stays disabled with 2 unplayable cards!
 	active._discard.append({"uid": 9500, "color": "Blue", "value": "5"})
 	active._active_color = "Blue"
 	active._turn_idx = 0
@@ -305,6 +312,7 @@ func _test_full_ui_and_quick_solo() -> void:
 		{"uid": 9502, "color": "Green", "value": "9"},
 	]
 	var blocked := active.get_state_for_peer(1)
+	_assert(not bool(blocked["can_call_uno"]), "Cannot shout UNO! with 2 cards when neither card can be played")
 	var other := active.get_state_for_peer(2)
 	var prior := {"sound_id": blocked["sound_id"]}
 	_assert(UnoMode.sound_changes(prior, blocked) == ["hint"], "No match gives one draw prompt instead of two chimes")
