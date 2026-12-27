@@ -1,5 +1,5 @@
 extends Node
-## Headless automated test suite for LAN Co-Op Card Party (Godot 4).
+## Headless automated test suite for UNO! LAN Party (Godot 4).
 ## Run via: godot --headless --path . res://tests/TestRunner.tscn
 
 var _passed := 0
@@ -11,14 +11,14 @@ func _ready() -> void:
 
 
 func _run_all() -> void:
-	print("=== LAN Co-Op Card Party Headless Test Suite ===")
+	print("=== UNO! LAN Party Headless Test Suite ===")
 	_test_scenes_instantiate()
-	_test_dungeon_rush()
-	_test_blind_hand()
-	_test_boss_battler()
-	_test_secret_clue()
-	_test_crisis_survival()
-	_test_full_ui_render_all_modes()
+	_test_uno_classic()
+	_test_uno_chaos_stack_and_jump_in()
+	_test_uno_seven_zero()
+	_test_uno_no_mercy()
+	_test_uno_team_coop()
+	_test_full_ui_and_quick_solo()
 	_test_enet_loopback()
 	print("=== Results: %d passed, %d failed ===" % [_passed, _failed])
 	get_tree().quit(0 if _failed == 0 else 1)
@@ -38,7 +38,16 @@ func _make_roster() -> Dictionary:
 		1: {"id": 1, "name": "Alice", "color": "#4DABF7", "ready": true, "is_bot": false},
 		2: {"id": 2, "name": "Bob", "color": "#FF6B6B", "ready": true, "is_bot": false},
 		3: {"id": 3, "name": "Cara", "color": "#51CF66", "ready": true, "is_bot": false},
+		4: {"id": 4, "name": "Dan", "color": "#FFD43B", "ready": true, "is_bot": false},
 	}
+
+
+func _spawn_uno(preset_id: String) -> UnoMode:
+	NetworkManager.game_settings = UnoSettings.get_preset_rules(preset_id)
+	var mode: UnoMode = load("res://scripts/modes/UnoMode.gd").new()
+	add_child(mode)
+	mode.setup_mode(true, 1, _make_roster(), [1, 2, 3, 4])
+	return mode
 
 
 func _test_scenes_instantiate() -> void:
@@ -59,149 +68,148 @@ func _test_scenes_instantiate() -> void:
 			inst.free()
 
 
-func _test_dungeon_rush() -> void:
-	print("-- Testing Mode 1: Dungeon Rush --")
-	var mode: DungeonRushMode = load("res://scripts/modes/DungeonRushMode.gd").new()
-	add_child(mode)
-	mode.setup_mode(true, 1, _make_roster(), [1, 2, 3])
+func _test_uno_classic() -> void:
+	print("-- Testing Classic UNO! --")
+	var mode := _spawn_uno("classic")
 	var st := mode.get_state_for_peer(1)
-	_assert(st["total_encounters"] == 11, "Dungeon Rush has 10 obstacles + 1 boss")
-	_assert(st["my_hand"].size() == 4, "Player starts with 4 cards")
+	_assert(st["my_hand"].size() == 7, "Classic UNO deals 7 cards each")
+	_assert(st["is_my_turn"] == true, "Player 1 goes first")
 
-	var before_reqs: int = st["remaining_reqs"].size()
-	# Force a WILD card into player 1 hand and play it
-	mode._player_states[1]["hand"][0] = {
-		"uid": 999, "kind": "WILD", "title": "WILD", "badge": "ANY", "body": "", "color": "#38D9A9"
-	}
-	mode.handle_action(1, {"type": "play_card", "card_index": 0})
-	var after_st := mode.get_state_for_peer(1)
-	_assert(after_st["remaining_reqs"].size() == before_reqs - 1 or after_st["encounter_index"] > 0, "Playing WILD reduces required symbols")
+	# Force a Wild card and play it with chosen color Blue
+	mode._hands[1][0] = {"uid": 9001, "color": "Wild", "value": "WILD"}
+	mode.handle_action(1, {"type": "play_card", "card_index": 0, "chosen_color": "Blue"})
+	_assert(mode._active_color == "Blue", "Playing Wild sets active color to Blue")
+	_assert(mode._current_pid() == 2, "Turn advances to Player 2")
 
-	mode.handle_action(1, {"type": "use_skill"})
-	var after_skill := mode.get_state_for_peer(1)
-	_assert(float(after_skill["skill_cd"]) > 0.0, "Using hero skill puts it on cooldown")
-	mode.free()
-
-
-func _test_blind_hand() -> void:
-	print("-- Testing Mode 2: Blind Hand --")
-	var mode: BlindHandMode = load("res://scripts/modes/BlindHandMode.gd").new()
-	add_child(mode)
-	mode.setup_mode(true, 1, _make_roster(), [1, 2, 3])
-
-	var p1_view := mode.get_state_for_peer(1)
-	_assert(p1_view["my_hand"].size() == 5, "3-player Blind Hand deals 5 cards each")
-	_assert(p1_view["my_hand"][0]["suit_hint"] == "" and p1_view["my_hand"][0]["value_hint"] == 0, "Blind Hand masks own un-clued cards")
-	_assert(p1_view["other_hands"].size() == 2, "Player 1 sees 2 teammates' hands")
-	_assert(str(p1_view["other_hands"][0]["hand"][0]["suit"]) != "", "Player 1 sees teammate card suits")
-
-	# Give suit clue to player 2 for their first card's suit
-	var p2_first_suit: String = mode._hands[2][0]["suit"]
-	mode.handle_action(1, {"type": "give_clue", "target_id": 2, "clue_type": "suit", "clue_value": p2_first_suit})
-	var p2_view := mode.get_state_for_peer(2)
-	_assert(p2_view["clue_tokens"] == 7, "Giving clue spends 1 clue token")
-	_assert(p2_view["my_hand"][0]["known_suit"] == true and p2_view["my_hand"][0]["suit_hint"] == p2_first_suit, "Clued teammate now sees matching suit hint")
-
-	# Force a playable Red 1 in player 2's hand and play it on player 2's turn
-	mode._hands[2][0] = {"uid": 888, "suit": "Red", "value": 1, "known_suit": true, "known_value": true}
+	# Reverse flips direction back to Player 1
+	mode._hands[2][0] = {"uid": 9002, "color": "Blue", "value": "REVERSE"}
 	mode.handle_action(2, {"type": "play_card", "card_index": 0})
-	_assert(int(mode._stacks["Red"]) == 1, "Playing valid Red 1 advances Red stack to 1")
+	_assert(mode._direction == -1 and mode._current_pid() == 1, "Reverse flips direction back to Player 1")
+
+	# UNO! Catch penalty when Player 1 drops to 1 card without calling UNO
+	mode._hands[1] = [
+		{"uid": 9003, "color": "Blue", "value": "5"},
+		{"uid": 9004, "color": "Green", "value": "9"},
+	]
+	mode._uno_safe[1] = false
+	mode.handle_action(1, {"type": "play_card", "card_index": 0})
+	_assert(mode._hands[1].size() == 1, "Player 1 now holds 1 card")
+	mode.handle_action(2, {"type": "catch_uno", "target_pid": 1})
+	_assert(mode._hands[1].size() == 3, "Catching uncalled UNO! deals +2 penalty cards")
 	mode.free()
 
 
-func _test_boss_battler() -> void:
-	print("-- Testing Mode 3: Boss Battler --")
-	var mode: BossBattlerMode = load("res://scripts/modes/BossBattlerMode.gd").new()
-	add_child(mode)
-	mode.setup_mode(true, 1, _make_roster(), [1, 2, 3])
-	var initial_hp: int = mode._boss["hp"]
-	_assert(initial_hp == 42 * 3, "Boss HP scales by player count (42 * 3 = 126)")
+func _test_uno_chaos_stack_and_jump_in() -> void:
+	print("-- Testing Chaos Stack & Jump-In --")
+	var mode := _spawn_uno("chaos_stack")
+	mode._discard.append({"uid": 8000, "color": "Red", "value": "5"})
+	mode._active_color = "Red"
+	mode._turn_idx = 0
 
-	# Test WET + LIGHTNING 2x co-op combo!
-	mode._players_state[1]["hand"] = ["frost_bolt", "chain_lightning"]
-	mode._players_state[1]["energy"] = 3
-	mode.handle_action(1, {"type": "play_card", "card_index": 0, "target_pid": 1})
-	_assert(int(mode._boss["statuses"]["WET"]) == 2, "Tidal Surge applies 2 WET stacks")
-	var hp_after_frost: int = mode._boss["hp"]
-	_assert(hp_after_frost == initial_hp - 5, "Tidal Surge deals 5 base damage")
+	# Escalating Stack: P1 plays Red +2, P2 stacks Wild +4 -> Pending Draw = 6!
+	mode._hands[1][0] = {"uid": 8001, "color": "Red", "value": "DRAW2"}
+	mode._hands[2][0] = {"uid": 8002, "color": "Wild", "value": "WILD4"}
+	mode.handle_action(1, {"type": "play_card", "card_index": 0})
+	_assert(mode._pending_draw == 2 and mode._current_pid() == 2, "P1 +2 starts +2 draw stack for P2")
+	mode.handle_action(2, {"type": "play_card", "card_index": 0, "chosen_color": "Green"})
+	_assert(mode._pending_draw == 6 and mode._current_pid() == 3, "P2 stacks Wild +4 onto +2 -> stack hits +6 for P3")
 
-	mode.handle_action(1, {"type": "play_card", "card_index": 0, "target_pid": 1})
-	_assert(int(mode._boss["hp"]) == hp_after_frost - 18, "Storm Bolt deals 2x (18) damage against WET boss")
+	var p3_before: int = mode._hands[3].size()
+	mode.handle_action(3, {"type": "draw_card"})
+	_assert(mode._hands[3].size() == p3_before + 6 and mode._pending_draw == 0, "P3 takes all 6 stacked cards and clears stack")
 
-	# Test OILED + FIRE +12 Ignite combo!
-	mode._players_state[2]["hand"] = ["oil_flask", "fireball"]
-	mode._players_state[2]["energy"] = 3
-	var hp_before_oil: int = mode._boss["hp"]
-	mode.handle_action(2, {"type": "play_card", "card_index": 0, "target_pid": 2})
-	mode.handle_action(2, {"type": "play_card", "card_index": 0, "target_pid": 2})
-	_assert(int(mode._boss["hp"]) == hp_before_oil - 20, "Pyro Blast deals 8 + 12 = 20 damage against OILED boss")
+	# Jump-In: Current turn is P4, top card is Green 8; P2 slams exact Green 8 out of turn!
+	mode._discard.append({"uid": 8010, "color": "Green", "value": "8"})
+	mode._active_color = "Green"
+	mode._hands[2][0] = {"uid": 8011, "color": "Green", "value": "8"}
+	mode.handle_action(2, {"type": "play_card", "card_index": 0})
+	_assert(mode._current_pid() == 3, "Jump-In by P2 hijacks turn order and advances to P3")
 	mode.free()
 
 
-func _test_secret_clue() -> void:
-	print("-- Testing Mode 4: Secret Clue --")
-	var mode: SecretClueMode = load("res://scripts/modes/SecretClueMode.gd").new()
-	add_child(mode)
-	mode.setup_mode(true, 1, _make_roster(), [1, 2, 3])
+func _test_uno_seven_zero() -> void:
+	print("-- Testing 7-0 Swap Madness --")
+	var mode := _spawn_uno("seven_zero")
+	mode._discard.append({"uid": 7000, "color": "Yellow", "value": "3"})
+	mode._active_color = "Yellow"
+	mode._turn_idx = 0
 
-	var guesser_view := mode.get_state_for_peer(1)
-	var helper_view := mode.get_state_for_peer(2)
-	_assert(guesser_view["is_guesser"] == true and guesser_view["secret_word"] == "???", "Secret word is strictly hidden from Guesser")
-	_assert(helper_view["is_guesser"] == false and helper_view["secret_word"] != "???", "Teammates see the secret word")
+	# 7-Swap: P1 has 4 cards, P3 has 1 card -> P1 plays Yellow 7 targeting P3 -> P1 steals P3's 1 card!
+	mode._hands[1] = [
+		{"uid": 7001, "color": "Yellow", "value": "7"},
+		{"uid": 7002, "color": "Red", "value": "1"},
+		{"uid": 7003, "color": "Blue", "value": "2"},
+		{"uid": 7004, "color": "Green", "value": "4"},
+	]
+	mode._hands[3] = [{"uid": 7005, "color": "Blue", "value": "9"}]
+	mode.handle_action(1, {"type": "play_card", "card_index": 0, "swap_target_pid": 3})
+	_assert(mode._hands[1].size() == 1 and mode._hands[3].size() == 3, "7-Swap exchanges P1 and P3 hands")
 
-	# Test automatic duplicate cancellation (case + plural normalization)
-	mode.handle_action(2, {"type": "submit_clue", "clue": "Ocean"})
-	mode.handle_action(3, {"type": "submit_clue", "clue": "oceans"})
-	var after_clues := mode.get_state_for_peer(1)
-	_assert(after_clues["phase"] == "guess", "Submitting all clues advances to guess phase")
-	_assert(after_clues["surviving_clues"].size() == 0 and after_clues["canceled_count"] == 2, "Duplicate clues ('Ocean' and 'oceans') auto-cancel")
-
-	# Guess the exact secret word -> score increments!
-	var secret: String = mode._current_card["word"]
-	mode.handle_action(1, {"type": "submit_guess", "guess": secret.to_lower()})
-	var after_guess := mode.get_state_for_peer(1)
-	_assert(after_guess["score"] == 1 and after_guess["phase"] == "review", "Exact guess scores +1 and enters review phase")
+	# 0-Rotate: P2 plays Yellow 0 -> hands shift clockwise!
+	mode._hands[2] = [
+		{"uid": 7010, "color": "Yellow", "value": "0"},
+		{"uid": 7011, "color": "Red", "value": "6"},
+	]
+	var p1_hand_before: Array = mode._hands[1].duplicate(true)
+	mode.handle_action(2, {"type": "play_card", "card_index": 0})
+	_assert(mode._hands[2].size() == p1_hand_before.size() and int(mode._hands[2][0]["uid"]) == int(p1_hand_before[0]["uid"]), "0-Rotate shifts P1's hand into P2's hand")
 	mode.free()
 
 
-func _test_crisis_survival() -> void:
-	print("-- Testing Mode 5: Crisis Survival --")
-	var mode: CrisisSurvivalMode = load("res://scripts/modes/CrisisSurvivalMode.gd").new()
-	add_child(mode)
-	mode.setup_mode(true, 1, _make_roster(), [1, 2, 3])
+func _test_uno_no_mercy() -> void:
+	print("-- Testing UNO! No Mercy --")
+	var mode := _spawn_uno("no_mercy")
+	mode._discard.append({"uid": 6000, "color": "Red", "value": "4"})
+	mode._active_color = "Red"
+	mode._turn_idx = 0
 
-	var p1_before: int = mode._hands[1].size()
-	var p2_before: int = mode._hands[2].size()
-	mode.handle_action(1, {"type": "pass_card", "card_index": 0, "target_pid": 2})
-	_assert(mode._hands[1].size() == p1_before - 1 and mode._hands[2].size() == p2_before + 1, "Passing a card moves it from Player 1 to Player 2")
+	# Discard All dumps all Red cards at once
+	mode._hands[1] = [
+		{"uid": 6001, "color": "Red", "value": "DISCARD_ALL"},
+		{"uid": 6002, "color": "Red", "value": "2"},
+		{"uid": 6003, "color": "Red", "value": "9"},
+		{"uid": 6004, "color": "Blue", "value": "5"},
+	]
+	mode.handle_action(1, {"type": "play_card", "card_index": 0})
+	_assert(mode._hands[1].size() == 1 and mode._hands[1][0]["color"] == "Blue", "DISCARD_ALL dumps all matching Red cards from hand")
 
-	# Lock in all 3 players -> resolves crisis to reveal phase
-	mode.handle_action(1, {"type": "lock_card", "card_index": 0})
-	mode.handle_action(2, {"type": "lock_card", "card_index": 0})
-	mode.handle_action(3, {"type": "lock_card", "card_index": 0})
-	var st := mode.get_state_for_peer(1)
-	_assert(st["phase"] == "reveal" or st["phase"] == "ended", "Locking all players' cards resolves the crisis")
-	_assert(st["reveal_entries"].size() == 3, "Reveal summary contains all 3 played cards")
+	# Mercy Elimination: pushing P2 to 25+ cards eliminates P2
+	for k in range(25):
+		mode._hands[2].append({"uid": 6100 + k, "color": "Green", "value": "1"})
+	mode._check_mercy_elimination(2)
+	_assert(bool(mode._eliminated[2]) == true, "Mercy Rule eliminates player reaching 25 cards")
 	mode.free()
 
 
-func _test_full_ui_render_all_modes() -> void:
-	print("-- Testing GameShell + UI apply_state across all 5 modes --")
+func _test_uno_team_coop() -> void:
+	print("-- Testing Team Co-Op (2v2) --")
+	var mode := _spawn_uno("team_coop")
+	mode._discard.append({"uid": 5000, "color": "Blue", "value": "2"})
+	mode._active_color = "Blue"
+	mode._turn_idx = 0
+	mode._hands[1] = [{"uid": 5001, "color": "Blue", "value": "9"}]
+	mode.handle_action(1, {"type": "play_card", "card_index": 0})
+	_assert(mode._game_over == true and mode._winner_title == "TEAM A WINS!", "Emptying hand in Team Co-Op awards victory to TEAM A")
+	mode.free()
+
+
+func _test_full_ui_and_quick_solo() -> void:
+	print("-- Testing GameShell + UNO! UI Rendering --")
 	NetworkManager.set_local_profile("HostTest", "#4DABF7")
-	var err := NetworkManager.host_room("Smoke Test Room", 42498)
+	var err := NetworkManager.host_room("UNO Smoke Test", 42498)
 	_assert(err == OK, "NetworkManager.host_room succeeds")
 	NetworkManager.add_bot()
 	NetworkManager.add_bot()
-	_assert(NetworkManager.players.size() == 3, "NetworkManager hosts 1 human + 2 bots")
+	NetworkManager.apply_uno_preset("no_mercy")
+	_assert(bool(NetworkManager.game_settings["no_mercy_cards"]) == true, "Applying No Mercy preset updates game_settings")
 
 	var shell: Control = load("res://scenes/GameShell.tscn").instantiate()
 	add_child(shell)
-	for m in GameRegistry.get_all():
-		shell.load_mode(m["id"])
-		var active: GameModeBase = shell._active_mode
-		_assert(active != null, "GameShell loaded mode %s" % m["id"])
-		active.apply_state(active.get_state_for_peer(1))
-		_assert(not active.latest_state.is_empty(), "Rendered UI state for %s" % m["id"])
+	shell.load_mode("uno")
+	var active: GameModeBase = shell._active_mode
+	_assert(active != null, "GameShell loaded UNO! mode")
+	active.apply_state(active.get_state_for_peer(1))
+	_assert(not active.latest_state.is_empty(), "Rendered UNO! tabletop UI cleanly")
 	shell.free()
 	NetworkManager.leave_room()
 

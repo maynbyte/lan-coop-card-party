@@ -129,7 +129,8 @@ func _poll_listener() -> void:
 			"host_name": str(parsed.get("host_name", "Host")),
 			"players": int(parsed.get("players", 1)),
 			"max_players": int(parsed.get("max_players", 8)),
-			"mode_id": str(parsed.get("mode_id", "dungeon_rush")),
+			"mode_id": str(parsed.get("mode_id", "uno")),
+			"preset_name": str(parsed.get("preset_name", "Classic UNO!")),
 			"in_game": bool(parsed.get("in_game", false)),
 			"last_seen": Time.get_ticks_msec() / 1000.0,
 		}

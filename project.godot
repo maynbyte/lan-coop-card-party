@@ -10,8 +10,8 @@ config_version=5
 
 [application]
 
-config/name="LAN Co-Op Card Party"
-config/description="5-in-1 Android LAN Co-Op Card Party Pack (Dungeon Rush, Blind Hand, Boss Battler, Secret Clue, Crisis Survival)"
+config/name="UNO! LAN Party"
+config/description="Interactive Android LAN UNO! Card Game with customizable host modes (Classic, Chaos Stack, 7-0 Swap, No Mercy, Speed Blitz, Team Co-Op)"
 run/main_scene="res://scenes/Main.tscn"
 config/features=PackedStringArray("4.8", "Mobile")
 config/icon="res://icon.svg"

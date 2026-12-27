@@ -1,13 +1,14 @@
 extends Node
 ## Host-authoritative LAN multiplayer manager using Godot 4 ENetMultiplayerPeer.
-## Handles room hosting/joining, player roster, optional AI bots for solo/small-group play,
-## mode selection, and personalized per-peer state syncing (essential for hidden-hand games).
+## Handles room hosting/joining, player roster, AI bots, customizable UNO! host settings,
+## quick solo play, and personalized per-peer state syncing.
 
 signal connection_succeeded()
 signal connection_failed(reason: String)
 signal disconnected(reason: String)
 signal players_updated(players: Dictionary)
 signal selected_mode_changed(mode_id: String)
+signal game_settings_changed(settings: Dictionary)
 signal game_started(mode_id: String)
 signal game_ended_to_lobby()
 signal game_state_received(state: Dictionary)
@@ -18,10 +19,12 @@ const MAX_PLAYERS := 8
 
 var local_player_name: String = "Player"
 var local_avatar_color: String = "#4DABF7"
-var room_name: String = "Card Party Room"
+var room_name: String = "UNO! LAN Party"
+var menu_style_id: String = "arcade" # "arcade" | "neon" | "felt"
 
 var players: Dictionary = {} # peer_id (int, negative for bots) -> {id, name, color, ready, is_bot}
-var selected_mode_id: String = "dungeon_rush"
+var selected_mode_id: String = "uno"
+var game_settings: Dictionary = UnoSettings.get_default()
 var in_game: bool = false
 var _next_bot_id: int = -1
 var _active_mode_node: Node = null
@@ -55,7 +58,7 @@ func host_room(p_room_name: String = "", port: int = GAME_PORT) -> int:
 	leave_room()
 	room_name = p_room_name.strip_edges()
 	if room_name.is_empty():
-		room_name = "%s's Party" % local_player_name
+		room_name = "%s's UNO! Table" % local_player_name
 
 	var peer := ENetMultiplayerPeer.new()
 	var err := peer.create_server(port, MAX_PLAYERS)
@@ -65,6 +68,7 @@ func host_room(p_room_name: String = "", port: int = GAME_PORT) -> int:
 
 	multiplayer.multiplayer_peer = peer
 	in_game = false
+	selected_mode_id = "uno"
 	_next_bot_id = -1
 	players.clear()
 	players[1] = {
@@ -76,7 +80,19 @@ func host_room(p_room_name: String = "", port: int = GAME_PORT) -> int:
 	}
 	_refresh_lan_broadcast()
 	players_updated.emit(players)
+	game_settings_changed.emit(game_settings)
 	connection_succeeded.emit()
+	return OK
+
+
+func start_quick_solo(preset_id: String = "classic", bot_count: int = 3) -> int:
+	game_settings = UnoSettings.get_preset_rules(preset_id)
+	var err := host_room("%s's Solo UNO!" % local_player_name)
+	if err != OK:
+		return err
+	for _i in range(bot_count):
+		add_bot()
+	request_start_game()
 	return OK
 
 
@@ -119,7 +135,7 @@ func add_bot() -> void:
 	_next_bot_id -= 1
 	var bot_names := ["Bot Ada", "Bot Kai", "Bot Nova", "Bot Rex", "Bot Pip", "Bot Zeke", "Bot Luna"]
 	var idx := absi(bot_id + 1) % bot_names.size()
-	var color_idx := (players.size()) % ThemeManager.AVATAR_COLORS.size()
+	var color_idx := players.size() % ThemeManager.AVATAR_COLORS.size()
 	players[bot_id] = {
 		"id": bot_id,
 		"name": bot_names[idx],
@@ -142,9 +158,8 @@ func toggle_ready() -> void:
 	if multiplayer.multiplayer_peer == null:
 		return
 	if is_host():
-		var pid := 1
-		if players.has(pid):
-			players[pid]["ready"] = not bool(players[pid].get("ready", false))
+		if players.has(1):
+			players[1]["ready"] = not bool(players[1].get("ready", false))
 			_broadcast_lobby_state()
 	else:
 		rpc_id(1, "rpc_toggle_ready")
@@ -157,12 +172,27 @@ func select_game_mode(mode_id: String) -> void:
 	_broadcast_lobby_state()
 
 
+func apply_uno_preset(preset_id: String) -> void:
+	if not is_host() or in_game:
+		return
+	game_settings = UnoSettings.get_preset_rules(preset_id)
+	_broadcast_lobby_state()
+
+
+func update_game_setting(key: String, value: Variant) -> void:
+	if not is_host() or in_game:
+		return
+	game_settings[key] = value
+	game_settings["preset_id"] = "custom"
+	_broadcast_lobby_state()
+
+
 func request_start_game() -> void:
 	if not is_host() or in_game:
 		return
 	in_game = true
 	_refresh_lan_broadcast()
-	rpc("rpc_start_game", selected_mode_id)
+	rpc("rpc_start_game", selected_mode_id, game_settings)
 
 
 func request_return_to_lobby() -> void:
@@ -228,7 +258,7 @@ func get_ordered_player_ids() -> Array:
 		if bool(players[pid].get("is_bot", false)):
 			bots.append(pid)
 	bots.sort()
-	bots.reverse() # -1, -2, -3...
+	bots.reverse()
 	return humans + bots
 
 
@@ -239,12 +269,14 @@ func _dispatch_host_action(sender_id: int, action: Dictionary) -> void:
 
 func _broadcast_lobby_state() -> void:
 	_refresh_lan_broadcast()
-	rpc("rpc_sync_lobby", players, selected_mode_id, room_name)
+	rpc("rpc_sync_lobby", players, selected_mode_id, room_name, game_settings)
 
 
 func _refresh_lan_broadcast() -> void:
 	if not is_host():
 		return
+	var preset_id := str(game_settings.get("preset_id", "classic"))
+	var preset_name := "Custom UNO!" if preset_id == "custom" else str(UnoSettings.get_preset(preset_id)["name"])
 	var info := {
 		"port": GAME_PORT,
 		"room_name": room_name,
@@ -252,6 +284,7 @@ func _refresh_lan_broadcast() -> void:
 		"players": players.size(),
 		"max_players": MAX_PLAYERS,
 		"mode_id": selected_mode_id,
+		"preset_name": preset_name,
 		"in_game": in_game,
 	}
 	if LanDiscovery._is_broadcasting:
@@ -266,8 +299,6 @@ func _on_peer_connected(peer_id: int) -> void:
 	if is_host():
 		if in_game or players.size() >= MAX_PLAYERS:
 			multiplayer.multiplayer_peer.disconnect_peer(peer_id)
-			return
-		# Client will send rpc_register_player immediately upon connecting.
 
 
 func _on_peer_disconnected(peer_id: int) -> void:
@@ -275,7 +306,7 @@ func _on_peer_disconnected(peer_id: int) -> void:
 		var left_name: String = str(players[peer_id].get("name", "Player"))
 		players.erase(peer_id)
 		_broadcast_lobby_state()
-		broadcast_toast("%s left the room." % left_name, "#FF6B6B")
+		broadcast_toast("%s left the table." % left_name, "#FF6B6B")
 		if in_game and _active_mode_node != null and _active_mode_node.has_method("on_player_left"):
 			_active_mode_node.on_player_left(peer_id)
 
@@ -316,7 +347,7 @@ func rpc_register_player(p_name: String, color_hex: String) -> void:
 		"is_bot": false,
 	}
 	_broadcast_lobby_state()
-	broadcast_toast("%s joined the room!" % cleaned, "#51CF66")
+	broadcast_toast("%s joined the UNO! table!" % cleaned, "#51CF66")
 
 
 @rpc("any_peer", "reliable")
@@ -330,17 +361,20 @@ func rpc_toggle_ready() -> void:
 
 
 @rpc("authority", "call_local", "reliable")
-func rpc_sync_lobby(synced_players: Dictionary, mode_id: String, synced_room_name: String) -> void:
+func rpc_sync_lobby(synced_players: Dictionary, mode_id: String, synced_room_name: String, synced_settings: Dictionary) -> void:
 	players = synced_players
 	selected_mode_id = mode_id
 	room_name = synced_room_name
+	game_settings = synced_settings
 	players_updated.emit(players)
 	selected_mode_changed.emit(selected_mode_id)
+	game_settings_changed.emit(game_settings)
 
 
 @rpc("authority", "call_local", "reliable")
-func rpc_start_game(mode_id: String) -> void:
+func rpc_start_game(mode_id: String, synced_settings: Dictionary) -> void:
 	selected_mode_id = mode_id
+	game_settings = synced_settings
 	in_game = true
 	game_started.emit(mode_id)
 

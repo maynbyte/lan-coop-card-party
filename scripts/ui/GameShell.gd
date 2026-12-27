@@ -30,7 +30,9 @@ func load_mode(mode_id: String) -> void:
 		_active_mode = null
 
 	var meta := GameRegistry.get_mode(mode_id)
-	_mode_title_label.text = meta["title"]
+	var preset_id := str(NetworkManager.game_settings.get("preset_id", "classic"))
+	var preset_label := "Custom UNO!" if preset_id == "custom" else str(UnoSettings.get_preset(preset_id)["name"])
+	_mode_title_label.text = preset_label if mode_id == "uno" else meta["title"]
 	_mode_title_label.add_theme_color_override("font_color", Color(meta["accent"]))
 	_lobby_btn.text = "← Lobby" if NetworkManager.is_host() else "← Leave"
 
