@@ -23,7 +23,7 @@ The host includes a sequence number and a list of public cues in each reliable s
 
 ## Download Android APK
 
-- **GitHub Releases:** Download `lan-coop-card-party.apk` directly from [Releases](https://github.com/maynbyte/lan-coop-card-party/releases).
+- **GitHub Releases:** Download `uno-party.apk` directly from [Releases](https://github.com/maynbyte/lan-coop-card-party/releases).
 - **GitHub Actions:** Every push to `main` automatically runs the Godot 4.8 headless test suite and builds a signed debug APK.
 
 ## Running & Testing Locally
