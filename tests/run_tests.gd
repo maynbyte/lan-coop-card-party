@@ -238,6 +238,12 @@ func _test_full_ui_and_quick_solo() -> void:
 	var home: Control = load("res://scenes/HomeScreen.tscn").instantiate()
 	add_child(home)
 	_assert(home.is_node_ready(), "HomeScreen mounted and built cartoony landscape UI cleanly")
+	var has_quick_solo_btn := false
+	for b in home.find_children("*", "Button", true, false):
+		if "QUICK PLAY" in (b as Button).text.to_upper() or "VS 3 BOTS" in (b as Button).text.to_upper():
+			has_quick_solo_btn = true
+	_assert(not has_quick_solo_btn, "Redesigned Main Menu removed Quick Play vs 3 Bots button")
+	_assert(home._host_btn != null and home._join_btn != null, "Redesigned Main Menu provides clean Host & Join Play Hub")
 	var old_level := AudioManager.effects
 	AudioManager.set_levels(0, AudioManager.music)
 	AudioManager.set_levels(60, AudioManager.music)

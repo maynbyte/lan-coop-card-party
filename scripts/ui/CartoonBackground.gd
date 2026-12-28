@@ -154,9 +154,12 @@ func _draw_sunburst_sky(w: float, h: float) -> void:
 		var cy := h * (0.14 + float(ci % 3) * 0.13)
 		_draw_cloud(Vector2(cx, cy), 34.0 + float(ci % 2) * 10.0, cloud_col)
 
-	# Rolling sunny cartoon island hills along the bottom edge
-	_draw_ellipse_filled(Vector2(w * 0.24, h * 1.03), w * 0.44, h * 0.24, pal["hill_back"])
-	_draw_ellipse_filled(Vector2(w * 0.78, h * 1.04), w * 0.46, h * 0.25, pal["hill_front"])
+	# Rolling sunny cartoon island hills along the bottom edge with wildflowers
+	var hill_back: Color = pal["hill_back"]
+	var hill_front: Color = pal["hill_front"]
+	_draw_ellipse_filled(Vector2(w * 0.24, h * 1.03), w * 0.44, h * 0.24, hill_back)
+	_draw_ellipse_filled(Vector2(w * 0.78, h * 1.04), w * 0.46, h * 0.25, hill_front)
+	_draw_meadow_details(w, h, style_mode)
 
 	var cards := [
 		Vector3(0.07, 0.27, -0.25),
@@ -261,6 +264,26 @@ func _draw_cloud(pos: Vector2, r: float, col: Color) -> void:
 	draw_circle(pos + Vector2(r * 0.68, r * 0.12), r * 0.72, col)
 	draw_circle(pos + Vector2(-r * 0.65, r * 0.16), r * 0.66, col)
 	draw_circle(pos + Vector2(r * 0.18, -r * 0.25), r * 0.74, col)
+
+
+func _draw_meadow_details(w: float, h: float, mode: String) -> void:
+	var flower_alpha := 0.55 if mode == "night" else 0.92
+	var blooms := [
+		[Vector2(0.035, 0.91), Color(1.0, 0.85, 0.22, flower_alpha), 5.5],
+		[Vector2(0.088, 0.94), Color(1.0, 1.0, 1.0, flower_alpha), 4.8],
+		[Vector2(0.145, 0.89), Color(1.0, 0.60, 0.74, flower_alpha), 4.5],
+		[Vector2(0.41, 0.95), Color(1.0, 0.92, 0.45, flower_alpha), 4.5],
+		[Vector2(0.925, 0.94), Color(1.0, 1.0, 1.0, flower_alpha), 5.0],
+		[Vector2(0.962, 0.89), Color(1.0, 0.78, 0.28, flower_alpha), 5.2],
+	]
+	for b in blooms:
+		var p := Vector2(w * b[0].x, h * b[0].y)
+		var col: Color = b[1]
+		var r: float = b[2]
+		for pi in range(5):
+			var a := float(pi) * (TAU / 5.0)
+			draw_circle(p + Vector2(cos(a), sin(a)) * (r * 0.78), r * 0.52, col)
+		draw_circle(p, r * 0.42, Color(1.0, 0.68, 0.12, flower_alpha))
 
 
 func _draw_cone_tree(base: Vector2, s: float, dark_col: Color, light_col: Color) -> void:
