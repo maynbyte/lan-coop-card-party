@@ -190,15 +190,43 @@ func _test_uno_no_mercy() -> void:
 	mode._active_color = "Red"
 	mode._turn_idx = 0
 
-	# Discard All dumps all Red cards at once
+	# Discard All leaving 2 non-matching cards or 0 cards (instant win) cannot pre-call UNO!
+	mode._hands[1] = [
+		{"uid": 6011, "color": "Red", "value": "DISCARD_ALL"},
+		{"uid": 6012, "color": "Red", "value": "2"},
+		{"uid": 6013, "color": "Blue", "value": "5"},
+		{"uid": 6014, "color": "Green", "value": "3"},
+	]
+	mode._uno_safe[1] = false
+	_assert(not bool(mode.get_state_for_peer(1)["can_call_uno"]), "Cannot pre-call UNO! when DISCARD_ALL leaves 2 cards")
+
+	mode._hands[1] = [
+		{"uid": 6015, "color": "Red", "value": "DISCARD_ALL"},
+		{"uid": 6016, "color": "Red", "value": "2"},
+		{"uid": 6017, "color": "Red", "value": "9"},
+	]
+	_assert(not bool(mode.get_state_for_peer(1)["can_call_uno"]), "Cannot pre-call UNO! when DISCARD_ALL empties entire hand")
+
+	# Discard All leaving 1 card enables UNO! pre-call only when DISCARD_ALL is playable
 	mode._hands[1] = [
 		{"uid": 6001, "color": "Red", "value": "DISCARD_ALL"},
 		{"uid": 6002, "color": "Red", "value": "2"},
 		{"uid": 6003, "color": "Red", "value": "9"},
 		{"uid": 6004, "color": "Blue", "value": "5"},
 	]
+	mode._active_color = "Green"
+	_assert(not bool(mode.get_state_for_peer(1)["can_call_uno"]), "Cannot pre-call UNO! when DISCARD_ALL is not playable")
+
+	mode._active_color = "Red"
+	_assert(bool(mode.get_state_for_peer(1)["can_call_uno"]), "Can pre-call UNO! when playable DISCARD_ALL leaves 1 card")
+	mode.handle_action(1, {"type": "call_uno"})
+	var pre_called := mode.get_state_for_peer(2)
+	_assert(pre_called["sounds"] == ["call"] and bool(pre_called["last_event"]["safe"]), "Pre-calling UNO! before DISCARD_ALL plays call SFX and arms protection")
+
+	# Discard All dumps all Red cards at once and preserves UNO! safety
 	mode.handle_action(1, {"type": "play_card", "card_index": 0})
 	_assert(mode._hands[1].size() == 1 and mode._hands[1][0]["color"] == "Blue", "DISCARD_ALL dumps all matching Red cards from hand")
+	_assert(mode.get_state_for_peer(2)["catchable"].is_empty(), "Pre-calling UNO! before DISCARD_ALL protects player from being caught")
 
 	# Mercy Elimination: pushing P2 to 25+ cards eliminates P2
 	for k in range(25):

@@ -908,14 +908,13 @@ func host_bot_tick() -> void:
 		return
 
 	var hand: Array = _hands.get(cur, [])
-	# Bot calls UNO! 75% of the time when about to drop to 1 card
-	if hand.size() == 2 and bool(_rules.get("uno_penalty", true)) and randf() < 0.75:
-		_uno_safe[cur] = true
-
 	for i in range(hand.size()):
 		var card: Dictionary = hand[i]
 		var check := _can_play_card(cur, card)
 		if bool(check["ok"]):
+			# Bot calls UNO! 75% of the time when about to drop to 1 card
+			if _cards_remaining_after_play(hand, card) == 1 and bool(_rules.get("uno_penalty", true)) and randf() < 0.75:
+				_uno_safe[cur] = true
 			var chosen_color := _bot_pick_best_color(cur)
 			var swap_target := _bot_pick_swap_target(cur)
 			handle_action(cur, {
@@ -971,19 +970,28 @@ func _record_event(ev_type: String, actor_pid: int, extra: Dictionary = {}) -> v
 	_last_event = ev
 
 
+func _cards_remaining_after_play(hand: Array, card: Dictionary) -> int:
+	if str(card.get("value", "")) == "DISCARD_ALL":
+		var col := str(card.get("color", ""))
+		var kept := 0
+		for c in hand:
+			if str(c.get("color", "")) != col:
+				kept += 1
+		return kept
+	return maxi(0, hand.size() - 1)
+
+
 func _can_player_call_uno(pid: int) -> bool:
 	if _game_over or not _hands.has(pid) or bool(_eliminated.get(pid, false)):
 		return false
 	if bool(_uno_safe.get(pid, false)):
 		return false
 	var hand: Array = _hands[pid]
-	var cnt := hand.size()
-	if cnt == 1:
+	if hand.size() == 1:
 		return true
-	if cnt == 2:
-		for c in hand:
-			if bool(_can_play_card(pid, c)["ok"]):
-				return true
+	for c in hand:
+		if bool(_can_play_card(pid, c)["ok"]) and _cards_remaining_after_play(hand, c) == 1:
+			return true
 	return false
 
 
