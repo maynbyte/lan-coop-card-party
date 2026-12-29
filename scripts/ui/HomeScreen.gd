@@ -67,6 +67,9 @@ func _ready() -> void:
 		_selected_preset_id = "classic"
 	_build_ui()
 	_apply_menu_theme()
+	if not NetworkManager.last_disconnect_reason.is_empty():
+		_status_label.text = NetworkManager.last_disconnect_reason
+		NetworkManager.last_disconnect_reason = ""
 	LanDiscovery.rooms_updated.connect(_on_rooms_updated)
 	NetworkManager.connection_succeeded.connect(_on_connection_succeeded)
 	NetworkManager.connection_failed.connect(_on_connection_failed)
@@ -896,21 +899,34 @@ func _on_rooms_updated(rooms: Array) -> void:
 		ThemeManager.style_comic_label(r_name, 16, ThemeManager.INK_DARK, 0)
 		info.add_child(r_name)
 
+		var room_proto := int(room.get("protocol_version", 1))
+		var proto_ok := (room_proto == NetworkManager.PROTOCOL_VERSION)
 		var r_meta := Label.new()
-		r_meta.text = "%s • %d/%d players • %s" % [
-			str(room.get("ip", "")),
-			int(room.get("players", 1)),
-			int(room.get("max_players", 8)),
-			str(room.get("preset_name", "Classic UNO!")),
-		]
-		ThemeManager.style_comic_label(r_meta, 12, ThemeManager.TEXT_MUTED, 0)
+		if proto_ok:
+			r_meta.text = "%s • %d/%d players • %s" % [
+				str(room.get("ip", "")),
+				int(room.get("players", 1)),
+				int(room.get("max_players", 8)),
+				str(room.get("preset_name", "Classic UNO!")),
+			]
+		else:
+			r_meta.text = "%s • Update required (host v%d vs yours v%d)" % [
+				str(room.get("ip", "")),
+				room_proto,
+				NetworkManager.PROTOCOL_VERSION,
+			]
+		ThemeManager.style_comic_label(r_meta, 12, ThemeManager.TEXT_MUTED if proto_ok else ThemeManager.BTN_RED, 0)
 		info.add_child(r_meta)
 
 		var btn := Button.new()
-		btn.text = "IN GAME" if bool(room.get("in_game", false)) else "JOIN"
-		btn.disabled = bool(room.get("in_game", false))
+		if not proto_ok:
+			btn.text = "UPDATE"
+			btn.disabled = true
+		else:
+			btn.text = "IN GAME" if bool(room.get("in_game", false)) else "JOIN"
+			btn.disabled = bool(room.get("in_game", false))
 		btn.custom_minimum_size = Vector2(96, 40)
-		ThemeManager.style_accent_button(btn, ThemeManager.BTN_GREEN, Color.WHITE)
+		ThemeManager.style_accent_button(btn, ThemeManager.BTN_GREEN if proto_ok else ThemeManager.BTN_GRAY, Color.WHITE)
 		btn.pressed.connect(_on_join_discovered.bind(str(room["ip"]), int(room.get("port", NetworkManager.GAME_PORT))))
 		row.add_child(btn)
 		_rooms_list.add_child(card)

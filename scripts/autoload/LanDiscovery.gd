@@ -132,6 +132,8 @@ func _poll_listener() -> void:
 			"mode_id": str(parsed.get("mode_id", "uno")),
 			"preset_name": str(parsed.get("preset_name", "Classic UNO!")),
 			"in_game": bool(parsed.get("in_game", false)),
+			"protocol_version": int(parsed.get("protocol_version", 1)),
+			"app_version": str(parsed.get("app_version", "1.4")),
 			"last_seen": Time.get_ticks_msec() / 1000.0,
 		}
 		_discovered_rooms[sender_ip] = room

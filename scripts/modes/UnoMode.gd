@@ -48,6 +48,10 @@ var _game_over: bool = false
 var _winner_title: String = ""
 var _winner_subtitle: String = ""
 var _next_uid: int = 1
+var _round_id: int = 0
+var _turn_id: int = 0
+var _seen_action_ids: Dictionary = {} # sender_id -> Array of recent action_id strings
+var _rejected_refresh_count: int = 0
 var _event_seq: int = 0
 var _last_event: Dictionary = {}
 var _winner_pid: int = 0
@@ -58,7 +62,13 @@ var _sounds: Array = []
 
 # Client Interactive Modal & Animation State
 var _pending_wild_card_index: int = -1
+var _pending_wild_card_uid: int = 0
+var _pending_wild_round_id: int = 0
+var _pending_wild_turn_id: int = 0
 var _pending_swap_card_index: int = -1
+var _pending_swap_card_uid: int = 0
+var _pending_swap_round_id: int = 0
+var _pending_swap_turn_id: int = 0
 var _last_played_seq: int = 0
 var _seat_side_by_pid: Dictionary = {} # pid -> "bottom" | "left" | "top" | "right"
 var _avatar_by_pid: Dictionary = {} # pid -> CartoonAvatar for seat-targeted VFX
@@ -659,8 +669,17 @@ func host_start_game() -> void:
 	_winner_title = ""
 	_winner_subtitle = ""
 	_next_uid = 1
+	_round_id += 1
+	_turn_id = 1
+	_seen_action_ids.clear()
 	_pending_wild_card_index = -1
+	_pending_wild_card_uid = 0
+	_pending_wild_round_id = 0
+	_pending_wild_turn_id = 0
 	_pending_swap_card_index = -1
+	_pending_swap_card_uid = 0
+	_pending_swap_round_id = 0
+	_pending_swap_turn_id = 0
 
 	_build_deck()
 	var hand_size := int(_rules.get("hand_size", 7))
@@ -765,6 +784,7 @@ func _advance_turn(steps: int = 1) -> void:
 		if not bool(_eliminated.get(_current_pid(), false)):
 			moved += 1
 		guard += 1
+	_turn_id += 1
 	_drew_this_turn = false
 	_reset_turn_timer()
 
@@ -1040,20 +1060,70 @@ func _can_player_call_uno(pid: int) -> bool:
 	return false
 
 
+func send_action(action: Dictionary) -> void:
+	var payload := action.duplicate(true)
+	if not payload.has("round_id") and latest_state.has("round_id"):
+		payload["round_id"] = int(latest_state["round_id"])
+	if not payload.has("turn_id") and latest_state.has("turn_id"):
+		payload["turn_id"] = int(latest_state["turn_id"])
+	if not payload.has("action_id") or str(payload["action_id"]).is_empty():
+		payload["action_id"] = NetworkManager.next_action_id()
+	super.send_action(payload)
+
+
+func _refresh_peer_state(peer_id: int) -> void:
+	_rejected_refresh_count += 1
+	if is_host_mode and not is_bot(peer_id):
+		NetworkManager.send_mode_state_to_peer(self, peer_id)
+
+
+func _is_duplicate_action(sender_id: int, action: Dictionary) -> bool:
+	var action_id := str(action.get("action_id", ""))
+	if action_id.is_empty():
+		return false
+	var seen: Array = _seen_action_ids.get(sender_id, [])
+	if seen.has(action_id):
+		return true
+	seen.append(action_id)
+	if seen.size() > 64:
+		seen.pop_front()
+	_seen_action_ids[sender_id] = seen
+	return false
+
+
+func _find_card_index_by_uid(hand: Array, card_uid: int) -> int:
+	for i in range(hand.size()):
+		if int(hand[i].get("uid", 0)) == card_uid:
+			return i
+	return -1
+
+
 func handle_action(sender_id: int, action: Dictionary) -> void:
+	if _is_duplicate_action(sender_id, action):
+		_refresh_peer_state(sender_id)
+		return
+
 	var a_type := str(action.get("type", ""))
 	if a_type == "restart" and sender_id == 1 and ordered_player_ids.size() >= 2:
 		host_start_game()
 		sync_all_peers()
 		return
 	if _game_over or not _hands.has(sender_id) or bool(_eliminated.get(sender_id, false)):
+		_refresh_peer_state(sender_id)
 		return
+
+	var req_round := int(action.get("round_id", 0))
+	if req_round > 0 and req_round != _round_id:
+		_refresh_peer_state(sender_id)
+		return
+	var req_turn := int(action.get("turn_id", 0))
 
 	var pname := get_player_name(sender_id)
 
 	match a_type:
 		"call_uno":
 			if not _can_player_call_uno(sender_id):
+				_refresh_peer_state(sender_id)
 				return
 			_mark_sound("call")
 			_uno_safe[sender_id] = true
@@ -1064,9 +1134,11 @@ func handle_action(sender_id: int, action: Dictionary) -> void:
 
 		"catch_uno":
 			if not bool(_rules.get("uno_penalty", true)):
+				_refresh_peer_state(sender_id)
 				return
 			var target_pid := int(action.get("target_pid", 0))
 			if target_pid == sender_id or not _hands.has(target_pid):
+				_refresh_peer_state(sender_id)
 				return
 			if _hands[target_pid].size() == 1 and not bool(_uno_safe.get(target_pid, false)):
 				_mark_sound("catch")
@@ -1078,18 +1150,35 @@ func handle_action(sender_id: int, action: Dictionary) -> void:
 				NetworkManager.broadcast_toast("%s caught %s! (+2)" % [pname, tname], "#FF6B6B")
 				_check_mercy_elimination(target_pid)
 				sync_all_peers()
+			else:
+				_refresh_peer_state(sender_id)
 
 		"play_card":
-			var idx := int(action.get("card_index", -1))
 			var hand: Array = _hands[sender_id]
-			if idx < 0 or idx >= hand.size():
-				return
+			var idx := -1
+			var req_uid := int(action.get("card_uid", 0))
+			if req_uid > 0:
+				idx = _find_card_index_by_uid(hand, req_uid)
+				if idx < 0:
+					_refresh_peer_state(sender_id)
+					return
+			else:
+				idx = int(action.get("card_index", -1))
+				if idx < 0 or idx >= hand.size():
+					_refresh_peer_state(sender_id)
+					return
 			var card: Dictionary = hand[idx]
 			var check := _can_play_card(sender_id, card)
 			if not bool(check["ok"]):
+				_refresh_peer_state(sender_id)
 				return
 
 			var was_jump := bool(check["jump_in"])
+			# Outdated turn_id rejects stale normal plays (e.g. stale Wild choice), while valid Jump-In remains allowed.
+			if not was_jump and req_turn > 0 and req_turn != _turn_id:
+				_refresh_peer_state(sender_id)
+				return
+
 			if was_jump:
 				var jumper_pos := ordered_player_ids.find(sender_id)
 				if jumper_pos != -1:
@@ -1152,7 +1241,11 @@ func handle_action(sender_id: int, action: Dictionary) -> void:
 			sync_all_peers()
 
 		"draw_card":
+			if req_turn > 0 and req_turn != _turn_id:
+				_refresh_peer_state(sender_id)
+				return
 			if sender_id != _current_pid():
+				_refresh_peer_state(sender_id)
 				return
 			if _pending_draw > 0:
 				var taken := _pending_draw
@@ -1162,13 +1255,18 @@ func handle_action(sender_id: int, action: Dictionary) -> void:
 				sync_all_peers()
 				return
 			if _drew_this_turn:
+				_refresh_peer_state(sender_id)
 				return
 
 			_draw_for_turn(sender_id)
 			sync_all_peers()
 
 		"pass_turn":
+			if req_turn > 0 and req_turn != _turn_id:
+				_refresh_peer_state(sender_id)
+				return
 			if sender_id != _current_pid() or not _drew_this_turn:
+				_refresh_peer_state(sender_id)
 				return
 			_mark_sound("pass")
 			_log_line = "%s kept their card and passed." % pname
@@ -1233,6 +1331,7 @@ func _apply_card_effect_and_advance(sender_id: int, card: Dictionary, action: Di
 			_advance_turn(1)
 		"SKIP_ALL":
 			_sounds.append("skip")
+			_turn_id += 1
 			_drew_this_turn = false
 			_reset_turn_timer()
 			_log_line = "⚡ %s SKIPPED EVERYONE! Go again!" % get_player_name(sender_id)
@@ -1322,6 +1421,7 @@ func _mark_sound(cue: String) -> void:
 func _declare_winner(winner_pid: int) -> void:
 	_winner_pid = winner_pid
 	_game_over = true
+	_turn_id += 1
 	if bool(_rules.get("team_mode", false)):
 		_winner_team = str(_teams[winner_pid])
 		var members: Array = []
@@ -1443,6 +1543,8 @@ func get_state_for_peer(peer_id: int) -> Dictionary:
 		recent_discard.append(_discard[di].duplicate(true))
 
 	return {
+		"round_id": _round_id,
+		"turn_id": _turn_id,
 		"rules": _rules.duplicate(true),
 		"active_color": _active_color,
 		"direction": _direction,
@@ -1733,9 +1835,7 @@ func apply_state(state: Dictionary) -> void:
 
 	# Hide choice modals if turn ended or game finished
 	if not is_my_turn or game_over or (players_changed and _pending_swap_card_index >= 0):
-		_pending_wild_card_index = -1
-		_pending_swap_card_index = -1
-		_modal_backdrop.visible = false
+		_close_choice_modal()
 
 	# Winner Celebration Overlay
 	clear_children(_result_mount)
@@ -2332,22 +2432,23 @@ func _micro_shake() -> void:
 
 func _on_hand_card_tapped(card: Dictionary) -> void:
 	var idx := int(card.get("card_index", -1))
-	if idx < 0:
+	var uid := int(card.get("uid", 0))
+	if idx < 0 and uid <= 0:
 		return
 	var col := str(card.get("color", ""))
 	var val := str(card.get("value", ""))
 	var rules: Dictionary = latest_state.get("rules", {})
 
 	if col == "Wild":
-		_show_wild_color_modal(idx)
+		_show_wild_color_modal(idx, uid)
 		return
 	if val == "7" and bool(rules.get("seven_zero", false)):
 		var targets := _get_swap_targets()
 		if targets.size() >= 1:
-			_show_swap_target_modal(idx, targets)
+			_show_swap_target_modal(idx, uid, targets)
 			return
 
-	send_action({"type": "play_card", "card_index": idx})
+	send_action({"type": "play_card", "card_index": idx, "card_uid": uid})
 
 
 func _get_swap_targets() -> Array:
@@ -2358,8 +2459,24 @@ func _get_swap_targets() -> Array:
 	return res
 
 
-func _show_wild_color_modal(card_index: int) -> void:
+func _close_choice_modal() -> void:
+	_pending_wild_card_index = -1
+	_pending_wild_card_uid = 0
+	_pending_wild_round_id = 0
+	_pending_wild_turn_id = 0
+	_pending_swap_card_index = -1
+	_pending_swap_card_uid = 0
+	_pending_swap_round_id = 0
+	_pending_swap_turn_id = 0
+	if _modal_backdrop != null:
+		_modal_backdrop.visible = false
+
+
+func _show_wild_color_modal(card_index: int, card_uid: int = 0) -> void:
 	_pending_wild_card_index = card_index
+	_pending_wild_card_uid = card_uid
+	_pending_wild_round_id = int(latest_state.get("round_id", 0))
+	_pending_wild_turn_id = int(latest_state.get("turn_id", 0))
 	_modal_backdrop.visible = true
 	_modal_title.text = "PICK THE WILD COLOR!"
 	clear_children(_modal_buttons)
@@ -2371,15 +2488,27 @@ func _show_wild_color_modal(card_index: int) -> void:
 		ThemeManager.style_accent_button(btn, Color(COLOR_HEX[col]), ThemeManager.INK_DARK if col == "Yellow" else Color.WHITE)
 		btn.pressed.connect(func():
 			var idx := _pending_wild_card_index
-			_pending_wild_card_index = -1
-			_modal_backdrop.visible = false
-			send_action({"type": "play_card", "card_index": idx, "chosen_color": col})
+			var uid := _pending_wild_card_uid
+			var rid := _pending_wild_round_id
+			var tid := _pending_wild_turn_id
+			_close_choice_modal()
+			send_action({
+				"type": "play_card",
+				"card_index": idx,
+				"card_uid": uid,
+				"round_id": rid,
+				"turn_id": tid,
+				"chosen_color": col,
+			})
 		)
 		_modal_buttons.add_child(btn)
 
 
-func _show_swap_target_modal(card_index: int, targets: Array) -> void:
+func _show_swap_target_modal(card_index: int, card_uid: int, targets: Array) -> void:
 	_pending_swap_card_index = card_index
+	_pending_swap_card_uid = card_uid
+	_pending_swap_round_id = int(latest_state.get("round_id", 0))
+	_pending_swap_turn_id = int(latest_state.get("turn_id", 0))
 	_modal_backdrop.visible = true
 	_modal_title.text = "7-SWAP! PICK WHOSE HAND TO STEAL:"
 	clear_children(_modal_buttons)
@@ -2392,8 +2521,17 @@ func _show_swap_target_modal(card_index: int, targets: Array) -> void:
 		ThemeManager.style_accent_button(btn, Color(str(p["color"])), Color.WHITE)
 		btn.pressed.connect(func():
 			var idx := _pending_swap_card_index
-			_pending_swap_card_index = -1
-			_modal_backdrop.visible = false
-			send_action({"type": "play_card", "card_index": idx, "swap_target_pid": tpid})
+			var uid := _pending_swap_card_uid
+			var rid := _pending_swap_round_id
+			var tid := _pending_swap_turn_id
+			_close_choice_modal()
+			send_action({
+				"type": "play_card",
+				"card_index": idx,
+				"card_uid": uid,
+				"round_id": rid,
+				"turn_id": tid,
+				"swap_target_pid": tpid,
+			})
 		)
 		_modal_buttons.add_child(btn)

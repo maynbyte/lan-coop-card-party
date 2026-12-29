@@ -26,6 +26,7 @@ func _run_all() -> void:
 	_test_knockouts()
 	_test_profile_round_trip()
 	_test_separate_clocks()
+	_test_reliable_inputs_and_protocol()
 	await get_tree().create_timer(0.15).timeout
 	# Let the audio thread release active streams before headless shutdown.
 	AudioManager.set_levels(0, 0)
@@ -770,3 +771,120 @@ func _test_separate_clocks() -> void:
 		"Disabled turn clock never emits countdown tick audio")
 	timed_match_only.free()
 
+
+func _test_reliable_inputs_and_protocol() -> void:
+	print("-- Testing Reliable Action Envelope & LAN Protocol Versioning --")
+	# Protocol version check produces actionable message for older and newer peers
+	var ok_proto := NetworkManager.validate_peer_protocol(NetworkManager.PROTOCOL_VERSION)
+	var old_proto := NetworkManager.validate_peer_protocol(NetworkManager.PROTOCOL_VERSION - 1)
+	var new_proto := NetworkManager.validate_peer_protocol(NetworkManager.PROTOCOL_VERSION + 1)
+	_assert(bool(ok_proto["ok"]) and not bool(old_proto["ok"]) and "Update" in str(old_proto["reason"]),
+		"Protocol mismatch rejects older peer with actionable update message")
+	_assert(not bool(new_proto["ok"]) and "host" in str(new_proto["reason"]).to_lower(),
+		"Protocol mismatch rejects newer peer with actionable host-update message")
+
+	# HomeScreen flags incompatible discovered rooms
+	var home: Control = load("res://scenes/HomeScreen.tscn").instantiate()
+	add_child(home)
+	home._on_rooms_updated([
+		{"ip": "192.168.1.99", "port": 42424, "room_name": "Old Table", "players": 2, "max_players": 8, "preset_name": "Classic UNO!", "in_game": false, "protocol_version": 1},
+	])
+	var room_btns: Array = home._rooms_list.find_children("*", "Button", true, false)
+	_assert(room_btns.size() == 1 and (room_btns[0] as Button).disabled and (room_btns[0] as Button).text == "UPDATE",
+		"HomeScreen disables join and shows UPDATE badge for incompatible LAN protocol version")
+	home.free()
+
+	# Action envelope: tap across refresh (UID mismatch), duplicate packet, stale Wild choice, legitimate Jump-In, UNO & Catch
+	var mode := _spawn_uno("chaos_stack")
+	mode._discard = [{"uid": 4000, "color": "Red", "value": "5"}]
+	mode._active_color = "Red"
+	mode._turn_idx = 0
+	var r_id := mode._round_id
+	var t_id := mode._turn_id
+	mode._hands[1] = [
+		{"uid": 4101, "color": "Red", "value": "7"},
+		{"uid": 4102, "color": "Blue", "value": "3"},
+		{"uid": 4103, "color": "Wild", "value": "WILD"},
+	]
+	mode._hands[2] = [
+		{"uid": 4201, "color": "Red", "value": "7"},
+		{"uid": 4202, "color": "Green", "value": "4"},
+	]
+	var accepted_before := mode._event_seq
+	var rejects_before := mode._rejected_refresh_count
+
+	# 1) Tap across a hand refresh: client sent stale card_index=0 but UID 4199 no longer in hand -> rejected with refresh
+	mode.handle_action(1, {
+		"type": "play_card",
+		"round_id": r_id,
+		"turn_id": t_id,
+		"action_id": "1:tap-refresh",
+		"card_index": 0,
+		"card_uid": 4199,
+	})
+	_assert(mode._event_seq == accepted_before and mode._rejected_refresh_count == rejects_before + 1 and mode._hands[1].size() == 3,
+		"Tap across a hand refresh with missing UID is rejected and triggers peer state refresh")
+
+	# 2) Valid play + exact duplicate retry -> exactly 1 accepted action
+	var valid_play := {
+		"type": "play_card",
+		"round_id": r_id,
+		"turn_id": t_id,
+		"action_id": "1:play-4101",
+		"card_index": 0,
+		"card_uid": 4101,
+	}
+	mode.handle_action(1, valid_play)
+	mode.handle_action(1, valid_play) # duplicate retry
+	_assert(mode._event_seq == accepted_before + 1 and mode._hands[1].size() == 2 and mode._current_pid() == 2,
+		"Duplicate action packet is deduplicated and applies exactly once")
+
+	# 3) Stale Wild choice carrying old turn_id -> rejected cleanly even if P1 becomes current player again
+	mode._turn_idx = 0 # simulate turn returning later while _turn_id advanced
+	var seq_before_wild := mode._event_seq
+	mode.handle_action(1, {
+		"type": "play_card",
+		"round_id": r_id,
+		"turn_id": t_id, # stale turn_id!
+		"action_id": "1:stale-wild",
+		"card_index": 1,
+		"card_uid": 4103,
+		"chosen_color": "Yellow",
+	})
+	_assert(mode._event_seq == seq_before_wild and mode._hands[1].size() == 2 and mode._active_color == "Red",
+		"Stale Wild choice with outdated turn_id is rejected without consuming card")
+
+	# 4) Legitimate Jump-In by P2 out of turn (carrying earlier turn_id) -> accepted!
+	var seq_before_jump := mode._event_seq
+	mode.handle_action(2, {
+		"type": "play_card",
+		"round_id": r_id,
+		"turn_id": t_id, # older turn_id, but exact match Red 7 is a legal Jump-In!
+		"action_id": "2:jump-4201",
+		"card_index": 0,
+		"card_uid": 4201,
+	})
+	_assert(mode._event_seq == seq_before_jump + 1 and mode._hands[2].size() == 1 and mode._current_pid() == 3,
+		"Legitimate Jump-In remains accepted across turn transitions")
+
+	# 5) Valid Catch and UNO remain available across turn transitions (different turn_id, same round_id)
+	mode.handle_action(1, {
+		"type": "catch_uno",
+		"round_id": r_id,
+		"turn_id": t_id,
+		"action_id": "1:catch-p2",
+		"target_pid": 2,
+	})
+	_assert(mode._hands[2].size() == 3, "Catch UNO remains accepted across turn transitions for the active round")
+
+	# 6) Stale round_id after restart is rejected
+	mode.handle_action(1, {"type": "restart"})
+	var seq_new_round := mode._event_seq
+	mode.handle_action(1, {
+		"type": "draw_card",
+		"round_id": r_id, # old round_id!
+		"turn_id": mode._turn_id,
+		"action_id": "1:old-round-draw",
+	})
+	_assert(mode._event_seq == seq_new_round, "Action from an old round_id is rejected after restart")
+	mode.free()

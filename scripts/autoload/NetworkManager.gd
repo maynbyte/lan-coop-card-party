@@ -18,12 +18,15 @@ signal emote_received(sender_id: int, emote_id: String)
 const PROFILE_PATH := "user://profile.cfg"
 const GAME_PORT := 42424
 const MAX_PLAYERS := 8
+const PROTOCOL_VERSION := 2
+const PROTOCOL_LABEL := "1.5.0"
 
 var local_player_name: String = "Player"
 var local_avatar_color: String = "#FF6B9D"
 var local_avatar_id: int = 0
 var room_name: String = "UNO! Party"
 var menu_style_id: String = "cartoon" # "cartoon" | "sunset" | "night"
+var last_disconnect_reason: String = ""
 
 var players: Dictionary = {} # peer_id (int, negative for bots) -> {id, name, color, avatar_id, ready, is_bot}
 var selected_mode_id: String = "uno"
@@ -31,6 +34,8 @@ var game_settings: Dictionary = UnoSettings.get_default()
 var in_game: bool = false
 var _next_bot_id: int = -1
 var _active_mode_node: Node = null
+var _action_seq: int = 0
+var _rejection_pending: bool = false
 
 
 func _ready() -> void:
@@ -247,6 +252,21 @@ func register_active_mode(mode_node: Node) -> void:
 	_active_mode_node = mode_node
 
 
+func next_action_id() -> String:
+	_action_seq += 1
+	return "%d:%d" % [get_local_peer_id(), _action_seq]
+
+
+func format_protocol_mismatch_message(peer_protocol: int) -> String:
+	if peer_protocol < PROTOCOL_VERSION:
+		return "Incompatible UNO! Party version (guest v%d, host v%d / %s). Update this device to join." % [
+			peer_protocol, PROTOCOL_VERSION, PROTOCOL_LABEL
+		]
+	return "Incompatible UNO! Party version (host v%d / %s, guest v%d). Ask the host to update." % [
+		PROTOCOL_VERSION, PROTOCOL_LABEL, peer_protocol
+	]
+
+
 func send_game_action(action: Dictionary) -> void:
 	if multiplayer.multiplayer_peer == null:
 		return
@@ -254,6 +274,20 @@ func send_game_action(action: Dictionary) -> void:
 		_dispatch_host_action(1, action)
 	else:
 		rpc_id(1, "rpc_submit_game_action", action)
+
+
+func send_mode_state_to_peer(mode_node: Node, peer_id: int) -> void:
+	if not is_host() or mode_node == null:
+		return
+	if not mode_node.has_method("get_state_for_peer"):
+		return
+	if players.has(peer_id) and bool(players[peer_id].get("is_bot", false)):
+		return
+	var peer_state: Dictionary = mode_node.get_state_for_peer(peer_id)
+	if peer_id == 1:
+		game_state_received.emit(peer_state)
+	elif players.has(peer_id):
+		rpc_id(peer_id, "rpc_receive_game_state", peer_state)
 
 
 func broadcast_mode_state(mode_node: Node) -> void:
@@ -321,6 +355,8 @@ func _refresh_lan_broadcast() -> void:
 		"mode_id": selected_mode_id,
 		"preset_name": preset_name,
 		"in_game": in_game,
+		"protocol_version": PROTOCOL_VERSION,
+		"app_version": PROTOCOL_LABEL,
 	}
 	if LanDiscovery._is_broadcasting:
 		LanDiscovery.update_broadcast_info(info)
@@ -347,29 +383,56 @@ func _on_peer_disconnected(peer_id: int) -> void:
 
 
 func _on_connected_to_server() -> void:
-	rpc_id(1, "rpc_register_player", local_player_name, local_avatar_color, local_avatar_id)
+	_rejection_pending = false
+	last_disconnect_reason = ""
+	rpc_id(1, "rpc_register_player", local_player_name, local_avatar_color, local_avatar_id, PROTOCOL_VERSION)
 	connection_succeeded.emit()
 
 
 func _on_connection_failed() -> void:
 	leave_room()
-	connection_failed.emit("Connection timed out or refused by host.")
+	last_disconnect_reason = "Connection timed out or refused by host."
+	connection_failed.emit(last_disconnect_reason)
 
 
 func _on_server_disconnected() -> void:
+	if _rejection_pending:
+		_rejection_pending = false
+		return
 	leave_room()
-	disconnected.emit("Disconnected from host.")
+	last_disconnect_reason = "Disconnected from host."
+	disconnected.emit(last_disconnect_reason)
+
+
+func _disconnect_peer_safely(peer_id: int) -> void:
+	if is_host() and multiplayer.multiplayer_peer != null:
+		multiplayer.multiplayer_peer.disconnect_peer(peer_id)
+
+
+func validate_peer_protocol(peer_protocol: int) -> Dictionary:
+	if peer_protocol == PROTOCOL_VERSION:
+		return {"ok": true, "reason": ""}
+	return {"ok": false, "reason": format_protocol_mismatch_message(peer_protocol)}
 
 
 # --- RPCs ---
 
 @rpc("any_peer", "reliable")
-func rpc_register_player(p_name: String, color_hex: String, avatar_id: int = 0) -> void:
+func rpc_register_player(p_name: String, color_hex: String, avatar_id: int = 0, client_protocol: int = 1) -> void:
 	if not is_host():
 		return
 	var sender_id := multiplayer.get_remote_sender_id()
+	var proto_check := validate_peer_protocol(client_protocol)
+	if not bool(proto_check["ok"]):
+		if sender_id > 1:
+			rpc_id(sender_id, "rpc_reject_connection", str(proto_check["reason"]))
+			call_deferred("_disconnect_peer_safely", sender_id)
+		return
 	if in_game or players.size() >= MAX_PLAYERS:
-		multiplayer.multiplayer_peer.disconnect_peer(sender_id)
+		var busy_reason := "Room is already in play." if in_game else "Room is full (%d/%d)." % [players.size(), MAX_PLAYERS]
+		if sender_id > 1:
+			rpc_id(sender_id, "rpc_reject_connection", busy_reason)
+			call_deferred("_disconnect_peer_safely", sender_id)
 		return
 	var cleaned := p_name.strip_edges()
 	if cleaned.is_empty():
@@ -384,6 +447,15 @@ func rpc_register_player(p_name: String, color_hex: String, avatar_id: int = 0) 
 	}
 	_broadcast_lobby_state()
 	broadcast_toast("%s joined the UNO! table!" % cleaned, "#51CF66")
+
+
+@rpc("authority", "reliable")
+func rpc_reject_connection(reason: String) -> void:
+	_rejection_pending = true
+	last_disconnect_reason = reason
+	leave_room()
+	connection_failed.emit(reason)
+	disconnected.emit(reason)
 
 
 @rpc("any_peer", "reliable")
