@@ -27,6 +27,7 @@ func _run_all() -> void:
 	_test_profile_round_trip()
 	_test_separate_clocks()
 	_test_reliable_inputs_and_protocol()
+	_test_bot_levels()
 	await get_tree().create_timer(0.15).timeout
 	# Let the audio thread release active streams before headless shutdown.
 	AudioManager.set_levels(0, 0)
@@ -888,3 +889,213 @@ func _test_reliable_inputs_and_protocol() -> void:
 	})
 	_assert(mode._event_seq == seq_new_round, "Action from an old round_id is rejected after restart")
 	mode.free()
+
+
+func _test_bot_levels() -> void:
+	print("-- Testing Four Fair Bot Difficulty Levels --")
+	# 1) Fairness invariant: changing ONLY hidden opponent hands and deck order with fixed seed produces identical decisions across all 4 levels
+	var fairness_ok := true
+	for diff in UnoBotPolicy.DIFFICULTIES:
+		var roster := {
+			1: {"id": 1, "name": "Alice", "color": "#4DABF7", "ready": true, "is_bot": false},
+			-1: {"id": -1, "name": "Bot Ada", "color": "#FF6B6B", "ready": true, "is_bot": true, "bot_difficulty": diff},
+			-2: {"id": -2, "name": "Bot Kai", "color": "#51CF66", "ready": true, "is_bot": true, "bot_difficulty": diff},
+		}
+		var decisions: Array = []
+		for variant in range(2):
+			NetworkManager.game_settings = UnoSettings.get_preset_rules("chaos_stack")
+			var mode: UnoMode = load("res://scripts/modes/UnoMode.gd").new()
+			add_child(mode)
+			mode.setup_mode(true, 1, roster, [1, -1, -2])
+			mode._discard = [{"uid": 3000, "color": "Red", "value": "5"}]
+			mode._active_color = "Red"
+			mode._turn_idx = 1 # Bot Ada's turn
+			mode._hands[-1] = [
+				{"uid": 3101, "color": "Red", "value": "3"},
+				{"uid": 3102, "color": "Blue", "value": "5"},
+				{"uid": 3103, "color": "Blue", "value": "9"},
+				{"uid": 3104, "color": "Wild", "value": "WILD"},
+			]
+			# Mutate ONLY hidden opponent hands (same counts!) and deck order between variants
+			if variant == 0:
+				mode._hands[1] = [{"uid": 3201, "color": "Green", "value": "1"}, {"uid": 3202, "color": "Yellow", "value": "8"}]
+				mode._hands[-2] = [{"uid": 3301, "color": "Red", "value": "2"}, {"uid": 3302, "color": "Blue", "value": "7"}]
+				mode._deck = [{"uid": 3401, "color": "Yellow", "value": "4"}, {"uid": 3402, "color": "Green", "value": "6"}]
+			else:
+				mode._hands[1] = [{"uid": 3291, "color": "Red", "value": "DRAW2"}, {"uid": 3292, "color": "Wild", "value": "WILD4"}]
+				mode._hands[-2] = [{"uid": 3391, "color": "Yellow", "value": "SKIP"}, {"uid": 3392, "color": "Green", "value": "9"}]
+				mode._deck = [{"uid": 3492, "color": "Blue", "value": "0"}, {"uid": 3491, "color": "Red", "value": "1"}]
+			var rng := RandomNumberGenerator.new()
+			rng.seed = 424242
+			var ctx := mode.build_bot_context(-1)
+			decisions.append(UnoBotPolicy.choose_action(ctx, rng))
+			mode.free()
+		if decisions[0] != decisions[1]:
+			fairness_ok = false
+	_assert(fairness_ok, "Changing only hidden opponent hands or deck order with a fixed seed yields identical bot decisions for all 4 levels")
+
+	# 2) Exercise all 4 levels across all 6 presets and mandatory draws
+	var presets_ok := true
+	for preset in UnoSettings.PRESETS:
+		var preset_id := str(preset["id"])
+		for diff in UnoBotPolicy.DIFFICULTIES:
+			var r := {
+				1: {"id": 1, "name": "Alice", "color": "#4DABF7", "ready": true, "is_bot": false},
+				-1: {"id": -1, "name": "Bot 1", "color": "#FF6B6B", "ready": true, "is_bot": true, "bot_difficulty": diff},
+				-2: {"id": -2, "name": "Bot 2", "color": "#51CF66", "ready": true, "is_bot": true, "bot_difficulty": diff},
+				-3: {"id": -3, "name": "Bot 3", "color": "#FFD43B", "ready": true, "is_bot": true, "bot_difficulty": diff},
+			}
+			NetworkManager.game_settings = UnoSettings.get_preset_rules(preset_id)
+			var m: UnoMode = load("res://scripts/modes/UnoMode.gd").new()
+			add_child(m)
+			m.setup_mode(true, 1, r, [1, -1, -2, -3])
+			m.set_bot_seed(1001)
+			m._turn_idx = 1
+			# Mandatory draw case: no playable card in bot hand
+			m._discard = [{"uid": 3500, "color": "Red", "value": "5"}]
+			m._active_color = "Red"
+			m._hands[-1] = [{"uid": 3501, "color": "Blue", "value": "2"}]
+			var ctx_draw := m.build_bot_context(-1)
+			var act_draw := UnoBotPolicy.choose_action(ctx_draw, m._bot_rng)
+			if str(act_draw.get("type", "")) != "draw_card":
+				presets_ok = false
+			m.host_bot_tick()
+			if m._hands[-1].size() < 2 and not m._eliminated[-1]:
+				presets_ok = false
+			# Mandatory play / legal play case
+			m._turn_idx = 1
+			m._pending_draw = 0
+			m._drew_this_turn = false
+			m._hands[-1] = [
+				{"uid": 3510, "color": "Red", "value": "7"},
+				{"uid": 3511, "color": "Wild", "value": "WILD"},
+				{"uid": 3512, "color": "Green", "value": "3"},
+			]
+			var ctx_play := m.build_bot_context(-1)
+			var act_play := UnoBotPolicy.choose_action(ctx_play, m._bot_rng)
+			if str(act_play.get("type", "")) != "play_card":
+				presets_ok = false
+			m.free()
+	_assert(presets_ok, "All four bot levels handle legal plays and mandatory draws cleanly across all six presets")
+
+	# 3) Normal favors strongest color; Hard conserves Wild cards and pressures opponents near UNO
+	var base_players := [
+		{"pid": -1, "card_count": 4, "eliminated": false, "uno_safe": false, "team": ""},
+		{"pid": 1, "card_count": 6, "eliminated": false, "uno_safe": false, "team": ""},
+	]
+	var normal_hand := [
+		{"uid": 10, "color": "Red", "value": "5"},
+		{"uid": 11, "color": "Blue", "value": "5"},
+		{"uid": 12, "color": "Blue", "value": "8"},
+		{"uid": 13, "color": "Blue", "value": "9"},
+	]
+	var normal_ctx := {
+		"difficulty": "normal", "bot_pid": -1, "hand": normal_hand,
+		"legal_moves": [
+			{"card_index": 0, "card_uid": 10, "card": normal_hand[0], "jump_in": false},
+			{"card_index": 1, "card_uid": 11, "card": normal_hand[1], "jump_in": false},
+		],
+		"drew_this_turn": false, "pending_draw": 0, "active_color": "Red",
+		"top_card": {"color": "Red", "value": "5"}, "direction": 1,
+		"rules": UnoSettings.get_preset_rules("classic"), "players": base_players,
+		"public_history": [], "catchable": [],
+	}
+	var normal_choice := UnoBotPolicy.choose_action(normal_ctx, RandomNumberGenerator.new())
+	_assert(int(normal_choice["card_uid"]) == 11, "Normal bot favors its strongest color (Blue over Red)")
+
+	var hard_hand := [
+		{"uid": 20, "color": "Wild", "value": "WILD"},
+		{"uid": 21, "color": "Red", "value": "3"},
+		{"uid": 22, "color": "Red", "value": "DRAW2"},
+	]
+	var hard_ctx := normal_ctx.duplicate(true)
+	hard_ctx["difficulty"] = "hard"
+	hard_ctx["hand"] = hard_hand
+	hard_ctx["legal_moves"] = [
+		{"card_index": 0, "card_uid": 20, "card": hard_hand[0], "jump_in": false},
+		{"card_index": 1, "card_uid": 21, "card": hard_hand[1], "jump_in": false},
+	]
+	_assert(int(UnoBotPolicy.choose_action(hard_ctx, RandomNumberGenerator.new())["card_uid"]) == 21,
+		"Hard bot conserves Wild card when a colored play is available")
+
+	hard_ctx["players"] = [
+		{"pid": -1, "card_count": 3, "eliminated": false, "uno_safe": false, "team": ""},
+		{"pid": 1, "card_count": 1, "eliminated": false, "uno_safe": true, "team": ""},
+	]
+	hard_ctx["legal_moves"] = [
+		{"card_index": 1, "card_uid": 21, "card": hard_hand[1], "jump_in": false},
+		{"card_index": 2, "card_uid": 22, "card": hard_hand[2], "jump_in": false},
+	]
+	_assert(int(UnoBotPolicy.choose_action(hard_ctx, RandomNumberGenerator.new())["card_uid"]) == 22,
+		"Hard bot pressures opponent at 1 card with DRAW2 instead of a plain number")
+
+	# 4) Hard/Expert catch missed UNO calls only after reaction delay (allowing human reaction first)
+	var catch_roster := {
+		1: {"id": 1, "name": "Alice", "color": "#4DABF7", "ready": true, "is_bot": false},
+		-1: {"id": -1, "name": "Bot Hard", "color": "#FF6B6B", "ready": true, "is_bot": true, "bot_difficulty": "hard"},
+	}
+	NetworkManager.game_settings = UnoSettings.get_preset_rules("classic")
+	var cmode: UnoMode = load("res://scripts/modes/UnoMode.gd").new()
+	add_child(cmode)
+	cmode.setup_mode(true, 1, catch_roster, [1, -1])
+	cmode._hands[1] = [{"uid": 3601, "color": "Red", "value": "4"}]
+	cmode._uno_safe[1] = false
+	cmode._turn_idx = 0 # Human's turn, but Hard bot is watching
+	cmode.host_tick(0.5)
+	cmode.host_bot_tick()
+	_assert(cmode._hands[1].size() == 1, "Hard bot delays catch at 0.5s to allow human reaction")
+	cmode.host_tick(1.3) # total 1.8s >= 1.6s delay
+	cmode.host_bot_tick()
+	_assert(cmode._hands[1].size() == 3, "Hard bot catches uncalled UNO after reaction delay")
+	cmode.free()
+
+	# 5) Expert estimates opponent void color from public draw history and pivots to exploit it
+	var exp_hand := [
+		{"uid": 30, "color": "Green", "value": "5"},
+		{"uid": 31, "color": "Yellow", "value": "5"},
+		{"uid": 32, "color": "Green", "value": "9"},
+		{"uid": 33, "color": "Yellow", "value": "9"},
+	]
+	var exp_ctx := {
+		"difficulty": "expert", "bot_pid": -1, "hand": exp_hand,
+		"legal_moves": [
+			{"card_index": 0, "card_uid": 30, "card": exp_hand[0], "jump_in": false},
+			{"card_index": 1, "card_uid": 31, "card": exp_hand[1], "jump_in": false},
+		],
+		"drew_this_turn": false, "pending_draw": 0, "active_color": "Red",
+		"top_card": {"color": "Red", "value": "5"}, "direction": 1,
+		"rules": UnoSettings.get_preset_rules("classic"),
+		"players": [
+			{"pid": -1, "card_count": 4, "eliminated": false, "uno_safe": false, "team": ""},
+			{"pid": 1, "card_count": 2, "eliminated": false, "uno_safe": false, "team": ""},
+		],
+		"public_history": [
+			{"type": "draw_card", "actor_pid": 1, "active_color": "Yellow", "penalty": false, "count": 1},
+			{"type": "draw_card", "actor_pid": 1, "active_color": "Yellow", "penalty": false, "count": 1},
+		],
+		"catchable": [],
+	}
+	_assert(int(UnoBotPolicy.choose_action(exp_ctx, RandomNumberGenerator.new())["card_uid"]) == 31,
+		"Expert bot infers opponent void color (Yellow) from public draws and pivots to Yellow")
+
+	# 6) Lobby per-bot difficulty selector defaults to Normal and updates per bot
+	var err := NetworkManager.host_room("Bot Lobby Test", 42497)
+	_assert(err == OK, "Host room starts for bot difficulty lobby check")
+	NetworkManager.add_bot()
+	var bid := -1
+	_assert(str(NetworkManager.players[bid].get("bot_difficulty", "")) == "normal", "Added bot defaults to Normal difficulty")
+	NetworkManager.set_bot_difficulty(bid, "expert")
+	_assert(str(NetworkManager.players[bid].get("bot_difficulty", "")) == "expert", "Host can update per-bot difficulty to Expert")
+	var lobby: Control = load("res://scenes/LobbyScreen.tscn").instantiate()
+	add_child(lobby)
+	var diff_btn: Button = null
+	for b in lobby._players_box.find_children("*", "Button", true, false):
+		if (b as Button).text == "EXPERT":
+			diff_btn = b as Button
+			break
+	_assert(diff_btn != null, "Lobby renders per-bot difficulty selector button")
+	if diff_btn != null:
+		diff_btn.pressed.emit()
+	_assert(str(NetworkManager.players[bid].get("bot_difficulty", "")) == "easy", "Tapping per-bot selector cycles Expert -> Easy")
+	lobby.free()
+	NetworkManager.leave_room()

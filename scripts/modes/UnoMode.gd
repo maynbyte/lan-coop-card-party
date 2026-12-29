@@ -54,6 +54,9 @@ var _seen_action_ids: Dictionary = {} # sender_id -> Array of recent action_id s
 var _rejected_refresh_count: int = 0
 var _event_seq: int = 0
 var _last_event: Dictionary = {}
+var _public_play_history: Array = [] # Strictly public records supplied to UnoBotPolicy
+var _uno_exposed_sec: Dictionary = {} # pid -> seconds exposed uncalled at 1 card
+var _bot_rng: RandomNumberGenerator = null
 var _winner_pid: int = 0
 var _winner_team := ""
 # Keep this counter across restarts. Timer snapshots repeat the latest action.
@@ -672,6 +675,8 @@ func host_start_game() -> void:
 	_round_id += 1
 	_turn_id = 1
 	_seen_action_ids.clear()
+	_public_play_history.clear()
+	_uno_exposed_sec.clear()
 	_pending_wild_card_index = -1
 	_pending_wild_card_uid = 0
 	_pending_wild_round_id = 0
@@ -929,9 +934,34 @@ func _can_play_card(pid: int, card: Dictionary) -> Dictionary:
 	return {"ok": false, "jump_in": false}
 
 
+func set_bot_seed(seed_value: int) -> void:
+	_bot_rng = RandomNumberGenerator.new()
+	_bot_rng.seed = seed_value
+
+
+func get_bot_difficulty(pid: int) -> String:
+	return UnoBotPolicy.normalize_difficulty(str(roster.get(pid, {}).get("bot_difficulty", "normal")))
+
+
+func _update_uno_exposure(delta: float) -> void:
+	if not bool(_rules.get("uno_penalty", true)):
+		_uno_exposed_sec.clear()
+		return
+	for pid in ordered_player_ids:
+		var elim := bool(_eliminated.get(pid, false))
+		var cnt: int = (_hands.get(pid, []) as Array).size()
+		var safe := bool(_uno_safe.get(pid, false))
+		if not elim and cnt == 1 and not safe:
+			_uno_exposed_sec[pid] = float(_uno_exposed_sec.get(pid, 0.0)) + delta
+		else:
+			_uno_exposed_sec.erase(pid)
+
+
 func host_tick(delta: float) -> void:
 	if _game_over:
 		return
+
+	_update_uno_exposure(delta)
 
 	var match_cfg := int(_rules.get("match_timer", 180))
 	var turn_cfg := int(_rules.get("turn_timer", 10))
@@ -973,36 +1003,97 @@ func host_tick(delta: float) -> void:
 		sync_all_peers()
 
 
+## Builds a strictly fair decision context for bot_pid containing ONLY the bot's own hand,
+## legal moves, visible counts, public play history, teams, declared color, and UNO exposure times.
+func build_bot_context(bot_pid: int) -> Dictionary:
+	var hand: Array = (_hands.get(bot_pid, []) as Array).duplicate(true)
+	var legal_moves: Array = []
+	for i in range(hand.size()):
+		var card: Dictionary = hand[i]
+		var check := _can_play_card(bot_pid, card)
+		if bool(check["ok"]):
+			legal_moves.append({
+				"card_index": i,
+				"card_uid": int(card.get("uid", 0)),
+				"card": card.duplicate(true),
+				"jump_in": bool(check["jump_in"]),
+			})
+	var team_mode := bool(_rules.get("team_mode", false))
+	var public_players: Array = []
+	var catchable: Array = []
+	for pid in ordered_player_ids:
+		var elim := bool(_eliminated.get(pid, false))
+		var cnt: int = (_hands.get(pid, []) as Array).size()
+		var safe := bool(_uno_safe.get(pid, false))
+		public_players.append({
+			"pid": pid,
+			"card_count": cnt,
+			"eliminated": elim,
+			"uno_safe": safe and cnt == 1,
+			"team": str(_teams.get(pid, "A")) if team_mode else "",
+		})
+		if bool(_rules.get("uno_penalty", true)) and pid != bot_pid and not elim and cnt == 1 and not safe:
+			catchable.append({
+				"pid": pid,
+				"exposed_sec": float(_uno_exposed_sec.get(pid, 0.0)),
+			})
+	return {
+		"difficulty": get_bot_difficulty(bot_pid),
+		"bot_pid": bot_pid,
+		"hand": hand,
+		"legal_moves": legal_moves,
+		"drew_this_turn": _drew_this_turn,
+		"pending_draw": _pending_draw,
+		"active_color": _active_color,
+		"top_card": _top_card().duplicate(true),
+		"direction": _direction,
+		"rules": _rules.duplicate(true),
+		"players": public_players,
+		"public_history": _public_play_history.duplicate(true),
+		"catchable": catchable,
+	}
+
+
+func _try_bot_catch() -> bool:
+	if _uno_exposed_sec.is_empty():
+		return false
+	for pid in ordered_player_ids:
+		if not is_bot(pid) or bool(_eliminated.get(pid, false)):
+			continue
+		var diff := get_bot_difficulty(pid)
+		if diff != "hard" and diff != "expert":
+			continue
+		var ctx := build_bot_context(pid)
+		var target_pid := UnoBotPolicy.choose_catch(ctx, _bot_rng)
+		if target_pid != 0:
+			handle_action(pid, {
+				"type": "catch_uno",
+				"target_pid": target_pid,
+				"round_id": _round_id,
+				"turn_id": _turn_id,
+			})
+			return true
+	return false
+
+
 func host_bot_tick() -> void:
 	if _game_over or ordered_player_ids.is_empty():
+		return
+	if _try_bot_catch():
 		return
 	var cur := _current_pid()
 	if not is_bot(cur):
 		return
 
-	var hand: Array = _hands.get(cur, [])
-	# Bot calls UNO! 75% of the time when about to drop to 1 card
-	if hand.size() == 2 and bool(_rules.get("uno_penalty", true)) and randf() < 0.75:
+	var ctx := build_bot_context(cur)
+	var decision := UnoBotPolicy.choose_action(ctx, _bot_rng)
+	if bool(decision.get("call_uno", false)) and _can_player_call_uno(cur):
 		_uno_safe[cur] = true
-
-	for i in range(hand.size()):
-		var card: Dictionary = hand[i]
-		var check := _can_play_card(cur, card)
-		if bool(check["ok"]):
-			var chosen_color := _bot_pick_best_color(cur)
-			var swap_target := _bot_pick_swap_target(cur)
-			handle_action(cur, {
-				"type": "play_card",
-				"card_index": i,
-				"chosen_color": chosen_color,
-				"swap_target_pid": swap_target,
-			})
-			return
-
-	if _drew_this_turn:
-		handle_action(cur, {"type": "pass_turn"})
-	else:
-		handle_action(cur, {"type": "draw_card"})
+	var action := decision.duplicate(true)
+	action.erase("call_uno")
+	action["round_id"] = _round_id
+	action["turn_id"] = _turn_id
+	handle_action(cur, action)
 
 
 func _bot_pick_best_color(pid: int) -> String:
@@ -1042,6 +1133,25 @@ func _record_event(ev_type: String, actor_pid: int, extra: Dictionary = {}) -> v
 	ev["actor_pid"] = actor_pid
 	ev["actor_name"] = get_player_name(actor_pid)
 	_last_event = ev
+
+	# Strictly public play log for UnoBotPolicy (never includes hidden drawn cards).
+	var pub := {
+		"seq": _event_seq,
+		"type": ev_type,
+		"actor_pid": actor_pid,
+		"active_color": _active_color,
+	}
+	if ev_type == "play_card":
+		pub["color"] = str(ev.get("color", _active_color))
+		pub["card_color"] = str(ev.get("card", {}).get("color", ""))
+		pub["value"] = str(ev.get("value", ""))
+		pub["jump_in"] = bool(ev.get("jump_in", false))
+	elif ev_type == "draw_card":
+		pub["count"] = int(ev.get("count", 0))
+		pub["penalty"] = bool(ev.get("penalty", false))
+	_public_play_history.append(pub)
+	if _public_play_history.size() > 120:
+		_public_play_history.pop_front()
 
 
 func _can_player_call_uno(pid: int) -> bool:
@@ -1513,6 +1623,7 @@ func get_state_for_peer(peer_id: int) -> Dictionary:
 			"color": str(roster.get(pid, {}).get("color", "#2398F2")),
 			"avatar_id": int(roster.get(pid, {}).get("avatar_id", 5 if is_bot(pid) else 0)),
 			"is_bot": is_bot(pid),
+			"bot_difficulty": get_bot_difficulty(pid) if is_bot(pid) else "",
 			"is_host": pid == 1,
 			"card_count": cnt,
 			"is_turn": (pid == cur_pid) and (not _game_over),

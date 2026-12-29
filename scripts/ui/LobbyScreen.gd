@@ -633,18 +633,40 @@ func _build_player_card(pid: int, p: Dictionary, idx: int, team_mode: bool, allo
 	if pid == 1:
 		row.add_child(ThemeManager.make_badge("HOST", ThemeManager.BTN_YELLOW, ThemeManager.INK_DARK))
 	elif is_bot_p:
-		row.add_child(ThemeManager.make_badge("BOT", ThemeManager.BTN_BLUE, Color.WHITE))
+		var b_diff := UnoBotPolicy.normalize_difficulty(str(p.get("bot_difficulty", "normal")))
+		var diff_cols := {
+			"easy": ThemeManager.BTN_GREEN,
+			"normal": ThemeManager.BTN_BLUE,
+			"hard": ThemeManager.BTN_ORANGE,
+			"expert": ThemeManager.BTN_PURPLE,
+		}
+		var diff_col: Color = diff_cols.get(b_diff, ThemeManager.BTN_BLUE)
+		if allow_bot_remove:
+			var diff_btn := Button.new()
+			diff_btn.text = UnoBotPolicy.get_label(b_diff).to_upper()
+			diff_btn.tooltip_text = "Tap to change bot level"
+			diff_btn.custom_minimum_size = Vector2(72, 30)
+			diff_btn.add_theme_font_size_override("font_size", 11)
+			ThemeManager.style_accent_button(diff_btn, diff_col, Color.WHITE)
+			AudioManager.set_button_cue(diff_btn, "swatch")
+			diff_btn.pressed.connect(func():
+				NetworkManager.set_bot_difficulty(pid, UnoBotPolicy.next_difficulty(b_diff))
+			)
+			row.add_child(diff_btn)
+		else:
+			row.add_child(ThemeManager.make_badge("BOT • %s" % UnoBotPolicy.get_label(b_diff).to_upper(), diff_col, Color.WHITE))
 
 	if team_mode:
 		var team_a := (idx % 2) == 0
 		row.add_child(ThemeManager.make_badge("A" if team_a else "B", ThemeManager.BTN_BLUE if team_a else ThemeManager.BTN_ORANGE, Color.WHITE))
 
 	var is_ready := bool(p.get("ready", false))
-	row.add_child(ThemeManager.make_badge(
-		"READY!" if is_ready else "WAIT",
-		ThemeManager.BTN_GREEN if is_ready else ThemeManager.BTN_BLUE,
-		Color.WHITE
-	))
+	if not (allow_bot_remove and is_bot_p):
+		row.add_child(ThemeManager.make_badge(
+			"READY!" if is_ready else "WAIT",
+			ThemeManager.BTN_GREEN if is_ready else ThemeManager.BTN_BLUE,
+			Color.WHITE
+		))
 
 	if allow_bot_remove and is_bot_p:
 		var rm_btn := Button.new()

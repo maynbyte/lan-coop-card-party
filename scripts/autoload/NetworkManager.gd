@@ -156,7 +156,7 @@ func leave_room() -> void:
 	_next_bot_id = -1
 
 
-func add_bot() -> void:
+func add_bot(difficulty: String = "normal") -> void:
 	if not is_host() or in_game:
 		return
 	if players.size() >= MAX_PLAYERS:
@@ -173,8 +173,17 @@ func add_bot() -> void:
 		"avatar_id": 5,
 		"ready": true,
 		"is_bot": true,
+		"bot_difficulty": UnoBotPolicy.normalize_difficulty(difficulty),
 	}
 	_broadcast_lobby_state()
+
+
+func set_bot_difficulty(bot_id: int, difficulty: String) -> void:
+	if not is_host() or in_game:
+		return
+	if players.has(bot_id) and bool(players[bot_id].get("is_bot", false)):
+		players[bot_id]["bot_difficulty"] = UnoBotPolicy.normalize_difficulty(difficulty)
+		_broadcast_lobby_state()
 
 
 func remove_bot(bot_id: int) -> void:
