@@ -13,7 +13,16 @@ A vibrant, cartoony **4-player landscape Android LAN UNO! Card Game** built with
   4. **UNO! No Mercy** — Adds **Wild +6**, **Wild +10**, **Skip Everyone**, **Discard All of Color**, and a **25-card Mercy Knockout** limit.
   5. **Speed Blitz** — 5 starting cards, 10-second shot clock, Jump-In enabled.
   6. **Team Co-Op (2v2)** — Team A vs Team B; win together when either teammate empties their hand first.
-- **Per-Rule Host Customization:** Hosts can toggle any individual house rule (Starting Hand `5/7/10`, Stacking `Off/Same/Escalating`, Draw `1/Until Playable`, `7-0 Swap`, `Jump-In`, `UNO! Callout`, `No Mercy Deck`, `Mercy Limit`, `Turn Timer`, `Team Co-Op`) with live sync to all connected phones.
+- **Per-Rule Host Customization:** Hosts can toggle any individual house rule (Starting Hand `5/7/10`, Stacking `Off/Same/Escalating`, Draw `1/Until Playable`, `7-0 Swap`, `Jump-In`, `UNO! Callout`, `No Mercy Deck`, `Mercy Limit`, **Match Timer** `Off/3m/5m/10m`, **Turn Timer** `Off/5s/10s/15s/20s/30s`, `Team Co-Op`) with live sync to all connected phones.
+
+## Gameplay, Bots, Touch Controls & Accessibility (v1.5.0)
+
+- **Separate Match & Turn Clocks:** Configure match duration (`Off`, `3m`, `5m`, `10m`) and turn shot clock (`Off`, `5s`, `10s`, `15s`, `20s`, `30s`) independently while preserving all six preset defaults. Disabled clocks stay hidden and never trigger false final-minute warnings or turn timeouts; enabled turns display a host-driven countdown ring directly around the active player's avatar.
+- **Four Fair Bot Levels:** Choose **Easy**, **Normal** (default), **Hard**, or **Expert** per bot directly in the host lobby. Bots only use public table information and their own hand (never peeking at opponent hands or the hidden deck), and delay UNO! catches slightly so human players have time to react.
+- **Unified Touch Controls & Large Hands:** Tap to play, **drag a card to the discard pile**, or **press and hold for 400 ms** to inspect a zoomed card preview (moving cancels the hold; previews, scrolls, and cancelled drops never play a card on release). Hands with more than 12 cards switch to smooth horizontal scrolling across 100%, 125%, and 135% zoom, and Wild Color / 7-Swap pickers include a **Cancel** button.
+- **Hand Sorting & Arrange Mode:** Pick **Color**, **Value**, or **Manual** hand sorting in Settings, or tap **⇅ ARRANGE** at the table to drag cards into any custom local order preserved across draws and timer refreshes.
+- **Public Action History, Visual Polish & Comfort Settings:** Toggle the **📜** drawer to view the latest 5 public table actions (drawn card faces stay private). Stacked penalties scale visually across `+2`, `+4`, and `+6+` stacks, and Settings adds **Reduced Motion**, **Screen Shake** (`Off / Low / Normal`), a **30 / 60 FPS** frame rate cap, and **opt-in Voice Cues**.
+- **LAN Protocol Versioning:** Rooms broadcast their protocol version over LAN discovery and provide clear update guidance if devices are running incompatible app versions.
 
 ## Offline audio
 
@@ -25,7 +34,7 @@ Profile controls give different sounds for avatar picks, ring colors, randomizin
 
 When you have no playable card, the draw arrow gets a single prompt in place of the usual turn chime. Only the player who needs to draw hears it. The bounce animation stays silent. With **Draw Hint Arrow** disabled, you hear the regular turn chime instead.
 
-The host includes a sequence number and a list of public cues in each reliable state update. Each phone plays a new action once, adds its own turn chime and last-three-seconds countdown, and selects the round result for its player or team. The call button triggers a short vocal cheer. All sounds and the looping instrumental are bundled under `assets/audio/` and were generated with Sound and edited for this project.
+The host includes a sequence number and a list of public cues in each reliable state update. Each phone plays a new action once, adds its own turn chime and last-three-seconds countdown, and selects the round result for its player or team. Optional **Voice Cues** are off by default in Settings and reuse cleared bundled clips when enabled. All sounds and the looping instrumental are bundled under `assets/audio/` and were generated with Sound and edited for this project.
 
 ## Download Android APK
 
