@@ -55,6 +55,11 @@ jobs:
           bash .github/scripts/android-export-unsigned.sh debug x86_64 build/test-new-unsigned.apk "$code"
           bash .github/scripts/android-sign.sh build/test-old-unsigned.apk build/test-old.apk
           bash .github/scripts/android-sign.sh build/test-new-unsigned.apk build/test-new.apk
+          # Also exercise the actual ARM64 release export/signing path without publishing it.
+          bash .github/scripts/android-export-unsigned.sh release arm64 build/test-release-unsigned.apk
+          bash .github/scripts/android-sign.sh build/test-release-unsigned.apk build/test-release.apk
+          read -r release_package release_code release_version < <(bash .github/scripts/android-apk-metadata.sh build/test-release.apk)
+          [[ "$release_package" == com.maynbyte.lancoopcardparty && "$release_code" == "$code" ]]
           # Independently generated key must be rejected by the fingerprint guard.
           export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/uno-wrong-test.jks"
           keytool -genkeypair -keyalg RSA -keysize 3072 -validity 30 -storetype PKCS12 \
@@ -103,7 +108,13 @@ jobs:
           java-version: 21
       - name: Install Godot and Android tools
         run: bash .github/scripts/setup-android-build.sh
-      - name: Build release with pinned owner-controlled certificate
+      - name: Export unsigned ARM64 release
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$GODOT_BIN" --headless --path . --import
+          bash .github/scripts/android-export-unsigned.sh release arm64 build/uno-unsigned.apk
+      - name: Sign release with pinned owner-controlled certificate
         shell: bash
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -120,8 +131,6 @@ jobs:
           trap 'rm -f "$ANDROID_KEYSTORE_PATH" build/uno-unsigned.apk' EXIT
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$ANDROID_KEYSTORE_PATH"
           unset ANDROID_KEYSTORE_BASE64
-          "$GODOT_BIN" --headless --path . --import
-          bash .github/scripts/android-export-unsigned.sh release arm64 build/uno-unsigned.apk
           bash .github/scripts/android-sign.sh build/uno-unsigned.apk build/uno-party.apk
       - name: Validate compatibility and publish a new immutable version
         shell: bash
@@ -152,4 +161,4 @@ jobs:
             old_cert=$("$ANDROID_BUILD_TOOLS/apksigner" verify --print-certs "$old" | awk -F ': ' '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print tolower($2)}')
             [[ "$old_cert" == "${ANDROID_EXPECTED_CERT_SHA256,,}" ]] || { echo 'Previous stable certificate does not match; aborting'; exit 1; }
           fi
-          gh release create "$tag" build/uno-party.apk --target "$GITHUB_SHA" --title "UNO! Party $version" --notes "$notes"
+          gh release create "$tag" build/uno-party.apk --target "$GITHUB_SHA" --latest --title "UNO! Party $version" --notes "$notes"
