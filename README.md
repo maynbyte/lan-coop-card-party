@@ -30,7 +30,7 @@ The host includes a sequence number and a list of public cues in each reliable s
 ## Download Android APK
 
 - **GitHub Releases:** Download `uno-party.apk` directly from [Releases](https://github.com/maynbyte/lan-coop-card-party/releases).
-- **GitHub Actions:** Every push to `main` automatically runs the Godot 4.8 headless test suite and builds a signed debug APK.
+- **GitHub Actions:** Pushes to `main` run headless tests and Android upgrade checks. A stable public release is explicitly published from `main` using the owner-controlled Android signing key. See [Android release signing](docs/android-release-signing.md).
 
 ## Running & Testing Locally
 
