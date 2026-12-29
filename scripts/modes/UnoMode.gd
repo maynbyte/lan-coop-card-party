@@ -129,13 +129,30 @@ var _uno_starburst_btn: CartoonStarburstButton
 # Dynamic Animation & Emote Speech Bubble Layer
 var _fx_layer: Control
 
+const HAND_SCROLL_THRESHOLD := 12
+
 var _modal_backdrop: ColorRect
 var _modal_panel: PanelContainer
 var _modal_title: Label
 var _modal_buttons: HFlowContainer
+var _modal_cancel_btn: Button
 var _result_backdrop: ColorRect
 var _result_mount: CenterContainer
 var _cached_hand_cards: Array = []
+
+# Touch UX: Horizontal Hand Scroll (>12 cards), 400ms Preview & Drag-to-Discard
+var _hand_scroll_x: float = 0.0
+var _hand_max_scroll: float = 0.0
+var _hand_scroll_left_btn: Button
+var _hand_scroll_right_btn: Button
+var _discard_drop_ring: Panel
+var _preview_overlay: CenterContainer
+var _preview_card_view: UnoCardView
+var _preview_desc_lbl: Label
+var _preview_card_uid: int = 0
+var _drag_ghost: UnoCardView
+var _dragging_card_data: Dictionary = {}
+var _dragging_card_view: UnoCardView = null
 
 
 func _process(delta: float) -> void:
@@ -473,6 +490,43 @@ func _build_ui() -> void:
 	_hand_fan_stage.resized.connect(_layout_local_hand_fan)
 	add_child(_hand_fan_stage)
 
+	# Scroll Arrows for large hands (>12 cards) placed cleanly beside hand stage
+	_hand_scroll_left_btn = Button.new()
+	_hand_scroll_left_btn.visible = false
+	_hand_scroll_left_btn.text = "‹"
+	_hand_scroll_left_btn.anchor_left = 0.195
+	_hand_scroll_left_btn.anchor_right = 0.195
+	_hand_scroll_left_btn.anchor_top = 0.77
+	_hand_scroll_left_btn.anchor_bottom = 0.77
+	_hand_scroll_left_btn.offset_left = -16
+	_hand_scroll_left_btn.offset_right = 20
+	_hand_scroll_left_btn.offset_top = 0
+	_hand_scroll_left_btn.offset_bottom = 52
+	_hand_scroll_left_btn.z_index = 44
+	_hand_scroll_left_btn.add_theme_font_size_override("font_size", 24)
+	ThemeManager.style_accent_button(_hand_scroll_left_btn, ThemeManager.BTN_BLUE, Color.WHITE)
+	AudioManager.set_button_cue(_hand_scroll_left_btn, "tab")
+	_hand_scroll_left_btn.pressed.connect(func(): _scroll_hand_by(140.0))
+	add_child(_hand_scroll_left_btn)
+
+	_hand_scroll_right_btn = Button.new()
+	_hand_scroll_right_btn.visible = false
+	_hand_scroll_right_btn.text = "›"
+	_hand_scroll_right_btn.anchor_left = 0.845
+	_hand_scroll_right_btn.anchor_right = 0.845
+	_hand_scroll_right_btn.anchor_top = 0.77
+	_hand_scroll_right_btn.anchor_bottom = 0.77
+	_hand_scroll_right_btn.offset_left = -16
+	_hand_scroll_right_btn.offset_right = 20
+	_hand_scroll_right_btn.offset_top = 0
+	_hand_scroll_right_btn.offset_bottom = 52
+	_hand_scroll_right_btn.z_index = 44
+	_hand_scroll_right_btn.add_theme_font_size_override("font_size", 24)
+	ThemeManager.style_accent_button(_hand_scroll_right_btn, ThemeManager.BTN_BLUE, Color.WHITE)
+	AudioManager.set_button_cue(_hand_scroll_right_btn, "tab")
+	_hand_scroll_right_btn.pressed.connect(func(): _scroll_hand_by(-140.0))
+	add_child(_hand_scroll_right_btn)
+
 	# Bottom-Left Glowing Square Local Player Avatar + Name (right beside gold ⚙ gear, matching reference!)
 	_local_banner = PanelContainer.new()
 	_local_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -575,6 +629,68 @@ func _build_ui() -> void:
 	_fx_layer.z_index = 70
 	add_child(_fx_layer)
 
+	# Discard Drop Highlight Ring (shown while dragging a playable card)
+	_discard_drop_ring = Panel.new()
+	_discard_drop_ring.visible = false
+	_discard_drop_ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_discard_drop_ring.anchor_left = 0.34
+	_discard_drop_ring.anchor_right = 0.66
+	_discard_drop_ring.anchor_top = 0.25
+	_discard_drop_ring.anchor_bottom = 0.60
+	_discard_drop_ring.z_index = 68
+	var drop_sb := StyleBoxFlat.new()
+	drop_sb.bg_color = Color(0.22, 0.88, 0.45, 0.14)
+	drop_sb.border_color = Color("#FFE066")
+	drop_sb.set_border_width_all(4)
+	drop_sb.set_corner_radius_all(28)
+	_discard_drop_ring.add_theme_stylebox_override("panel", drop_sb)
+	add_child(_discard_drop_ring)
+
+	# 400ms Long-Press Card Preview Overlay (non-blocking)
+	_preview_overlay = CenterContainer.new()
+	_preview_overlay.visible = false
+	_preview_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_preview_overlay.anchor_left = 0.25
+	_preview_overlay.anchor_right = 0.75
+	_preview_overlay.anchor_top = 0.12
+	_preview_overlay.anchor_bottom = 0.66
+	_preview_overlay.z_index = 78
+	add_child(_preview_overlay)
+
+	var pv_panel := PanelContainer.new()
+	pv_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pv_panel.add_theme_stylebox_override("panel", ThemeManager.make_cartoon_panel(ThemeManager.CREAM_CARD, ThemeManager.BTN_YELLOW, 22, 4, 14, 6))
+	_preview_overlay.add_child(pv_panel)
+
+	var pv_col := VBoxContainer.new()
+	pv_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pv_col.alignment = BoxContainer.ALIGNMENT_CENTER
+	pv_col.add_theme_constant_override("separation", 8)
+	pv_panel.add_child(pv_col)
+
+	var pv_card_wrap := CenterContainer.new()
+	pv_card_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pv_col.add_child(pv_card_wrap)
+
+	_preview_card_view = UnoCardView.new()
+	_preview_card_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_preview_card_view.custom_minimum_size = Vector2(146, 208)
+	pv_card_wrap.add_child(_preview_card_view)
+
+	_preview_desc_lbl = Label.new()
+	_preview_desc_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_preview_desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_preview_desc_lbl.custom_minimum_size.x = 240
+	ThemeManager.style_comic_label(_preview_desc_lbl, 14, ThemeManager.INK_DARK, 0)
+	pv_col.add_child(_preview_desc_lbl)
+
+	# Floating Drag Ghost for Drag-to-Discard
+	_drag_ghost = UnoCardView.new()
+	_drag_ghost.visible = false
+	_drag_ghost.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_drag_ghost.z_index = 79
+	add_child(_drag_ghost)
+
 	# --- OVERLAY MODAL (Wild Color Picker OR 7-Swap Target Picker) ---
 	_modal_backdrop = ColorRect.new()
 	_modal_backdrop.visible = false
@@ -606,6 +722,17 @@ func _build_ui() -> void:
 	_modal_buttons.add_theme_constant_override("h_separation", 12)
 	_modal_buttons.add_theme_constant_override("v_separation", 12)
 	mv.add_child(_modal_buttons)
+
+	var cancel_wrap := CenterContainer.new()
+	mv.add_child(cancel_wrap)
+	_modal_cancel_btn = Button.new()
+	_modal_cancel_btn.text = "CANCEL"
+	_modal_cancel_btn.custom_minimum_size = Vector2(150, 42)
+	_modal_cancel_btn.add_theme_font_size_override("font_size", 15)
+	ThemeManager.style_outline_button(_modal_cancel_btn, ThemeManager.INK_DARK)
+	AudioManager.set_button_cue(_modal_cancel_btn, "tab")
+	_modal_cancel_btn.pressed.connect(_close_choice_modal)
+	cancel_wrap.add_child(_modal_cancel_btn)
 
 	# --- WINNER CELEBRATION OVERLAY ---
 	_result_backdrop = ColorRect.new()
@@ -1944,9 +2071,8 @@ func apply_state(state: Dictionary) -> void:
 
 	_uno_starburst_btn.set_active(bool(state.get("can_call_uno", false)))
 
-	# Hide choice modals if turn ended or game finished
-	if not is_my_turn or game_over or (players_changed and _pending_swap_card_index >= 0):
-		_close_choice_modal()
+	# Close expired Wild/Swap selections, previews, or drags safely when state shifts
+	_validate_open_selections(state)
 
 	# Winner Celebration Overlay
 	clear_children(_result_mount)
@@ -2175,29 +2301,94 @@ func _build_opponent_card_fan(card_count: int, side: String) -> Control:
 
 func _rebuild_local_hand_fan() -> void:
 	clear_children(_hand_fan_stage)
+	var scrollable := _cached_hand_cards.size() > HAND_SCROLL_THRESHOLD
 	for c in _cached_hand_cards:
 		var cv := UnoCardView.new()
 		var c_cfg: Dictionary = c.duplicate(true)
+		c_cfg["hand_card"] = true
+		c_cfg["scrollable"] = scrollable
 		c_cfg["min_size"] = Vector2(102, 146)
 		cv.configure(c_cfg)
 		cv.card_pressed.connect(_on_hand_card_tapped)
+		cv.card_preview_started.connect(_on_card_preview_started)
+		cv.card_preview_ended.connect(_on_card_preview_ended)
+		cv.card_drag_started.connect(_on_card_drag_started)
+		cv.card_drag_moved.connect(_on_card_drag_moved)
+		cv.card_drag_ended.connect(_on_card_drag_ended)
+		cv.card_scroll_delta.connect(_scroll_hand_by)
 		_hand_fan_stage.add_child(cv)
-	_layout_local_hand_fan()
+	_layout_local_hand_fan(true)
 
 
-func _layout_local_hand_fan() -> void:
+func _scroll_hand_by(dx: float) -> void:
+	if _hand_max_scroll <= 0.0:
+		return
+	var next_scroll := clampf(_hand_scroll_x - dx, 0.0, _hand_max_scroll)
+	if is_equal_approx(next_scroll, _hand_scroll_x):
+		return
+	_hand_scroll_x = next_scroll
+	_layout_local_hand_fan(false)
+
+
+func _layout_local_hand_fan(animate_pop: bool = false) -> void:
 	var cards := _hand_fan_stage.get_children()
 	var n := cards.size()
 	if n == 0:
+		_hand_scroll_x = 0.0
+		_hand_max_scroll = 0.0
+		if _hand_scroll_left_btn != null:
+			_hand_scroll_left_btn.visible = false
+		if _hand_scroll_right_btn != null:
+			_hand_scroll_right_btn.visible = false
 		return
 	var stage_w := _hand_fan_stage.size.x
 	var stage_h := _hand_fan_stage.size.y
 	if stage_w < 100.0:
-		stage_w = 700.0
+		stage_w = 640.0
 	if stage_h < 70.0:
 		stage_h = 215.0
 
-	# Giant close-up foreground cards seated right at the bottom edge (matching reference!)
+	var scrollable := n > HAND_SCROLL_THRESHOLD
+	if scrollable:
+		var cw := 94.0
+		var ch := 134.0
+		var step := 68.0
+		var total_w := cw + step * float(n - 1)
+		_hand_max_scroll = maxf(0.0, total_w - stage_w + 16.0)
+		_hand_scroll_x = clampf(_hand_scroll_x, 0.0, _hand_max_scroll)
+		var base_y := maxf(32.0, stage_h - ch + 14.0)
+		for i in range(n):
+			var cv := cards[i] as UnoCardView
+			if cv == null:
+				continue
+			var playable := bool(cv.card_data.get("playable", false))
+			var lift := -28.0 if playable else 6.0
+			var x := 8.0 + float(i) * step - _hand_scroll_x
+			var target_pos := Vector2(x, base_y + lift)
+			cv.custom_minimum_size = Vector2(cw, ch)
+			cv.size = Vector2(cw, ch)
+			cv.pivot_offset = Vector2(cw * 0.5, ch * 0.65)
+			cv.rotation_degrees = 0.0
+			cv.z_index = i + (30 if playable else 0)
+			cv.position = target_pos
+			var in_bounds := (x + cw >= -8.0) and (x <= stage_w + 8.0)
+			cv.visible = in_bounds
+		if _hand_scroll_left_btn != null:
+			_hand_scroll_left_btn.visible = _hand_max_scroll > 1.0
+			_hand_scroll_left_btn.disabled = _hand_scroll_x <= 1.0
+		if _hand_scroll_right_btn != null:
+			_hand_scroll_right_btn.visible = _hand_max_scroll > 1.0
+			_hand_scroll_right_btn.disabled = _hand_scroll_x >= _hand_max_scroll - 1.0
+		return
+
+	_hand_scroll_x = 0.0
+	_hand_max_scroll = 0.0
+	if _hand_scroll_left_btn != null:
+		_hand_scroll_left_btn.visible = false
+	if _hand_scroll_right_btn != null:
+		_hand_scroll_right_btn.visible = false
+
+	# Giant close-up foreground cards seated right at the bottom edge
 	# Playable cards clearly pop UP higher than unplayable cards for instant scannability!
 	var cw := 104.0
 	var ch := 148.0
@@ -2216,6 +2407,7 @@ func _layout_local_hand_fan() -> void:
 		var cv := cards[i] as UnoCardView
 		if cv == null:
 			continue
+		cv.visible = true
 		var norm := (float(i) - mid) / maxf(1.0, mid) if n > 1 else 0.0
 		var playable := bool(cv.card_data.get("playable", false))
 		var arc_drop := norm * norm * 14.0
@@ -2226,12 +2418,177 @@ func _layout_local_hand_fan() -> void:
 		cv.pivot_offset = Vector2(cw * 0.5, ch * 0.65)
 		cv.rotation_degrees = norm * minf(11.0, float(n) * 1.8)
 		cv.z_index = i + (20 if playable else 0)
-		if playable and is_inside_tree():
+		if animate_pop and playable and is_inside_tree():
 			cv.position = target_pos + Vector2(0, 14.0)
 			var tw := cv.create_tween()
 			tw.tween_property(cv, "position", target_pos, 0.24).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 		else:
 			cv.position = target_pos
+
+
+func _describe_card_for_preview(card: Dictionary) -> String:
+	var col := str(card.get("color", "Red"))
+	var val := str(card.get("value", "0"))
+	var playable := bool(card.get("playable", false))
+	var status := "Playable now" if playable else "Not playable right now"
+	if bool(card.get("jump_in", false)):
+		status = "JUMP-IN ready! Exact match out of turn"
+	match val:
+		"SKIP":
+			return "%s SKIP — Skips the next player (%s)" % [col, status]
+		"REVERSE":
+			return "%s REVERSE — Flips turn direction (%s)" % [col, status]
+		"DRAW2":
+			return "%s +2 — Next player draws 2 (%s)" % [col, status]
+		"WILD":
+			return "WILD — Choose the active color (%s)" % status
+		"WILD4":
+			return "WILD +4 — Pick color & add +4 (%s)" % status
+		"WILD6":
+			return "WILD +6 — Pick color & add +6 (%s)" % status
+		"WILD10":
+			return "WILD +10 — Pick color & add +10 (%s)" % status
+		"SKIP_ALL":
+			return "%s SKIP ALL — Everyone skipped, go again! (%s)" % [col, status]
+		"DISCARD_ALL":
+			return "%s DUMP ALL — Discard every %s card (%s)" % [col, col, status]
+		_:
+			return "%s %s (%s)" % [col, val, status]
+
+
+func _on_card_preview_started(card: Dictionary, _view: UnoCardView) -> void:
+	if _preview_overlay == null or _preview_card_view == null:
+		return
+	_preview_card_uid = int(card.get("uid", 0))
+	var cfg := card.duplicate(true)
+	cfg["hand_card"] = false
+	cfg["table_card"] = true
+	cfg["playable"] = false
+	cfg["min_size"] = Vector2(146, 208)
+	_preview_card_view.configure(cfg)
+	if _preview_desc_lbl != null:
+		_preview_desc_lbl.text = _describe_card_for_preview(card)
+	_preview_overlay.visible = true
+
+
+func _on_card_preview_ended(_card: Dictionary, _view: UnoCardView) -> void:
+	_hide_card_preview()
+
+
+func _hide_card_preview() -> void:
+	_preview_card_uid = 0
+	if _preview_overlay != null:
+		_preview_overlay.visible = false
+
+
+func is_in_discard_drop_zone(global_pos: Vector2) -> bool:
+	if _discard_stage != null and is_inside_tree():
+		var disc_rect := _discard_stage.get_global_rect().grow(64.0)
+		if disc_rect.size.x > 10.0 and disc_rect.has_point(global_pos):
+			return true
+	if _hand_fan_stage != null and is_inside_tree():
+		var fan_rect := _hand_fan_stage.get_global_rect()
+		if fan_rect.size.y > 10.0 and global_pos.y < fan_rect.position.y - 16.0:
+			return true
+	var sz := size if (size.x >= 100.0 and size.y >= 100.0) else Vector2(1024.0, 576.0)
+	return global_pos.y < sz.y * 0.60
+
+
+func _on_card_drag_started(card: Dictionary, view: UnoCardView, global_pos: Vector2) -> void:
+	_hide_card_preview()
+	_dragging_card_data = card.duplicate(true)
+	_dragging_card_view = view
+	if view != null and is_instance_valid(view):
+		view.modulate.a = 0.35
+	if _drag_ghost != null:
+		var cfg := card.duplicate(true)
+		cfg["hand_card"] = false
+		cfg["table_card"] = true
+		cfg["playable"] = true
+		cfg["min_size"] = Vector2(96, 138)
+		_drag_ghost.configure(cfg)
+		_drag_ghost.size = Vector2(96, 138)
+		_drag_ghost.global_position = global_pos - _drag_ghost.size * 0.5
+		_drag_ghost.visible = true
+	if _discard_drop_ring != null:
+		_discard_drop_ring.visible = true
+		_update_drop_ring_visual(is_in_discard_drop_zone(global_pos))
+
+
+func _on_card_drag_moved(_card: Dictionary, _view: UnoCardView, global_pos: Vector2) -> void:
+	if _drag_ghost != null and _drag_ghost.visible:
+		_drag_ghost.global_position = global_pos - _drag_ghost.size * 0.5
+	if _discard_drop_ring != null and _discard_drop_ring.visible:
+		_update_drop_ring_visual(is_in_discard_drop_zone(global_pos))
+
+
+func _on_card_drag_ended(card: Dictionary, view: UnoCardView, global_pos: Vector2) -> void:
+	var dropped_in_zone := is_in_discard_drop_zone(global_pos)
+	var was_playable := bool(card.get("playable", false))
+	_cancel_active_drag()
+	if view != null and is_instance_valid(view):
+		view.modulate.a = 1.0
+	if dropped_in_zone and was_playable:
+		_on_hand_card_tapped(card)
+
+
+func _cancel_active_drag() -> void:
+	if _dragging_card_view != null and is_instance_valid(_dragging_card_view):
+		_dragging_card_view.modulate.a = 1.0
+	_dragging_card_view = null
+	_dragging_card_data = {}
+	if _drag_ghost != null:
+		_drag_ghost.visible = false
+	if _discard_drop_ring != null:
+		_discard_drop_ring.visible = false
+
+
+func _update_drop_ring_visual(hot: bool) -> void:
+	if _discard_drop_ring == null:
+		return
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.22, 0.90, 0.45, 0.28) if hot else Color(1.0, 0.85, 0.20, 0.12)
+	sb.border_color = Color("#36C94E") if hot else Color("#FFE066")
+	sb.set_border_width_all(5 if hot else 3)
+	sb.set_corner_radius_all(28)
+	_discard_drop_ring.add_theme_stylebox_override("panel", sb)
+
+
+func _find_hand_card_in_state(state: Dictionary, card_uid: int) -> Dictionary:
+	for c in state.get("my_hand", []):
+		if int(c.get("uid", 0)) == card_uid:
+			return c
+	return {}
+
+
+func _validate_open_selections(state: Dictionary) -> void:
+	var game_over := bool(state.get("game_over", false))
+	var cur_round := int(state.get("round_id", 0))
+	if _pending_wild_card_index >= 0 or _pending_wild_card_uid > 0:
+		var valid_wild := not game_over and (_pending_wild_round_id == 0 or _pending_wild_round_id == cur_round)
+		if valid_wild and _pending_wild_card_uid > 0:
+			var c := _find_hand_card_in_state(state, _pending_wild_card_uid)
+			valid_wild = (not c.is_empty()) and bool(c.get("playable", false))
+		elif valid_wild:
+			valid_wild = bool(state.get("is_my_turn", false))
+		if not valid_wild:
+			_close_choice_modal()
+	if _pending_swap_card_index >= 0 or _pending_swap_card_uid > 0:
+		var valid_swap := not game_over and (_pending_swap_round_id == 0 or _pending_swap_round_id == cur_round) and not _get_swap_targets().is_empty()
+		if valid_swap and _pending_swap_card_uid > 0:
+			var c := _find_hand_card_in_state(state, _pending_swap_card_uid)
+			valid_swap = (not c.is_empty()) and bool(c.get("playable", false))
+		elif valid_swap:
+			valid_swap = bool(state.get("is_my_turn", false))
+		if not valid_swap:
+			_close_choice_modal()
+	if _preview_card_uid > 0:
+		if game_over or _find_hand_card_in_state(state, _preview_card_uid).is_empty():
+			_hide_card_preview()
+	if not _dragging_card_data.is_empty():
+		var duid := int(_dragging_card_data.get("uid", 0))
+		if game_over or (duid > 0 and _find_hand_card_in_state(state, duid).is_empty()):
+			_cancel_active_drag()
 
 
 # --- In-Game Emotes & Juicy Seat-Targeted Action Animations + SFX ---

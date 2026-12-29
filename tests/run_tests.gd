@@ -28,6 +28,7 @@ func _run_all() -> void:
 	_test_separate_clocks()
 	_test_reliable_inputs_and_protocol()
 	_test_bot_levels()
+	_test_touch_controls_and_scrolling()
 	await get_tree().create_timer(0.15).timeout
 	# Let the audio thread release active streams before headless shutdown.
 	AudioManager.set_levels(0, 0)
@@ -1098,4 +1099,134 @@ func _test_bot_levels() -> void:
 		diff_btn.pressed.emit()
 	_assert(str(NetworkManager.players[bid].get("bot_difficulty", "")) == "easy", "Tapping per-bot selector cycles Expert -> Easy")
 	lobby.free()
+	NetworkManager.leave_room()
+
+
+func _test_touch_controls_and_scrolling() -> void:
+	print("-- Testing Unified Touch Controls & Large-Hand Scrolling --")
+	var err := NetworkManager.host_room("Touch UX Test", 42496)
+	_assert(err == OK, "Host room starts for touch UX tests")
+	NetworkManager.add_bot()
+	NetworkManager.apply_uno_preset("seven_zero")
+	var shell: Control = load("res://scenes/GameShell.tscn").instantiate()
+	add_child(shell)
+	shell.load_mode("uno")
+	var mode: UnoMode = shell._active_mode as UnoMode
+	mode._discard = [{"uid": 7500, "color": "Red", "value": "5"}]
+	mode._active_color = "Red"
+	mode._turn_idx = 0
+	mode._hands[1] = [
+		{"uid": 7501, "color": "Red", "value": "3"},
+		{"uid": 7502, "color": "Blue", "value": "9"},
+		{"uid": 7503, "color": "Wild", "value": "WILD"},
+		{"uid": 7504, "color": "Red", "value": "7"},
+		{"uid": 7505, "color": "Green", "value": "4"},
+		{"uid": 7506, "color": "Yellow", "value": "8"},
+		{"uid": 7507, "color": "Blue", "value": "1"},
+	]
+	mode.apply_state(mode.get_state_for_peer(1))
+	_assert(mode._hand_fan_stage.get_child_count() == 7 and mode._hand_max_scroll == 0.0 and not mode._hand_scroll_right_btn.visible,
+		"7-card hand uses non-scrolling curved fan")
+
+	var fan_center := mode._hand_fan_stage.get_global_rect().get_center()
+	var discard_center := mode._discard_stage.get_global_rect().get_center()
+
+	# 1) 400ms hold previews card (even an unplayable card) and release never plays it
+	var unplayable_cv: UnoCardView = null
+	var playable_cv: UnoCardView = null
+	var wild_cv: UnoCardView = null
+	var seven_cv: UnoCardView = null
+	for ch in mode._hand_fan_stage.get_children():
+		var cv := ch as UnoCardView
+		var uid := int(cv.card_data.get("uid", 0))
+		if uid == 7502:
+			unplayable_cv = cv
+		elif uid == 7501:
+			playable_cv = cv
+		elif uid == 7503:
+			wild_cv = cv
+		elif uid == 7504:
+			seven_cv = cv
+	var seq_before := mode._event_seq
+	unplayable_cv.begin_pointer(fan_center)
+	unplayable_cv._process(0.25)
+	_assert(not mode._preview_overlay.visible, "Hold under 400ms does not open preview yet")
+	unplayable_cv._process(0.20)
+	_assert(mode._preview_overlay.visible and mode._preview_card_uid == 7502, "400ms hold opens card preview overlay")
+	unplayable_cv.end_pointer(fan_center)
+	_assert(not mode._preview_overlay.visible and mode._event_seq == seq_before, "Releasing preview hides overlay and never triggers a play")
+
+	# 2) Movement cancels the 400ms hold; cancelled drop back in hand area never plays
+	playable_cv.begin_pointer(fan_center)
+	playable_cv._process(0.20)
+	playable_cv.move_pointer(fan_center + Vector2(0, -30)) # moved > 14px -> cancels hold, enters DRAGGING
+	playable_cv._process(0.50)
+	_assert(not mode._preview_overlay.visible and mode._drag_ghost.visible, "Movement cancels 400ms hold and starts drag")
+	playable_cv.end_pointer(fan_center + Vector2(0, 30)) # drop back in hand area (outside discard zone)
+	_assert(not mode._drag_ghost.visible and mode._event_seq == seq_before and mode._hands[1].size() == 7,
+		"Cancelled drop outside discard zone snaps back without playing")
+
+	# 3) Wild and 7-Swap modals support Cancel without playing, and close safely on expiration
+	wild_cv.begin_pointer(fan_center)
+	wild_cv.end_pointer(fan_center)
+	_assert(mode._modal_backdrop.visible and mode._modal_cancel_btn.visible, "Tapping Wild opens color picker with Cancel button")
+	mode._modal_cancel_btn.pressed.emit()
+	_assert(not mode._modal_backdrop.visible and mode._event_seq == seq_before and mode._hands[1].size() == 7,
+		"Cancel closes Wild dialog without playing card")
+
+	seven_cv.begin_pointer(fan_center)
+	seven_cv.end_pointer(fan_center)
+	_assert(mode._modal_backdrop.visible and mode._pending_swap_card_uid == 7504, "Tapping 7 opens 7-Swap target dialog")
+	# Simulate turn expiring before player picks a target -> modal closes safely
+	mode._turn_idx = 1
+	mode.apply_state(mode.get_state_for_peer(1))
+	_assert(not mode._modal_backdrop.visible and mode._pending_swap_card_uid == 0,
+		"Expired 7-Swap selection closes safely when turn changes")
+
+	# 4) Dragging a playable card into the discard drop zone plays the intended UID
+	mode._turn_idx = 0
+	mode.apply_state(mode.get_state_for_peer(1))
+	for ch in mode._hand_fan_stage.get_children():
+		if int((ch as UnoCardView).card_data.get("uid", 0)) == 7501:
+			playable_cv = ch as UnoCardView
+			break
+	playable_cv.begin_pointer(fan_center)
+	playable_cv.move_pointer(discard_center)
+	playable_cv.end_pointer(discard_center)
+	_assert(mode._event_seq == seq_before + 1 and int(mode._top_card()["uid"]) == 7501,
+		"Drag to discard zone plays the intended card UID")
+
+	# 5) Horizontal scrolling above 12 cards (13 and 24 cards) across 100%, 125%, 135% zoom without playing on release
+	var zooms_ok := true
+	shell.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	mode.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	for zp in [100, 125, 135]:
+		PlayerSettings.set_pref("zoom_percent", zp)
+		var target_w := 1280.0 if zp <= 100 else (948.0 if zp >= 135 else 1024.0)
+		var target_h := 720.0 if zp <= 100 else (533.0 if zp >= 135 else 576.0)
+		shell.size = Vector2(target_w, target_h)
+		mode.size = Vector2(target_w, target_h)
+		for hand_n in [13, 24]:
+			mode._turn_idx = 0
+			mode._hand_scroll_x = 0.0
+			mode._hands[1] = []
+			for i in range(hand_n):
+				mode._hands[1].append({"uid": 7600 + i, "color": UnoMode.COLORS[i % 4], "value": str(i % 9 + 1)})
+			mode.apply_state(mode.get_state_for_peer(1))
+			if mode._hand_fan_stage.get_child_count() != hand_n:
+				zooms_ok = false
+			if mode._hand_max_scroll <= 0.0 or not mode._hand_scroll_right_btn.visible:
+				zooms_ok = false
+			var seq_pre_scroll := mode._event_seq
+			var first_card := mode._hand_fan_stage.get_child(0) as UnoCardView
+			var fc := mode._hand_fan_stage.get_global_rect().get_center()
+			first_card.begin_pointer(fc)
+			first_card.move_pointer(fc + Vector2(-120, 2)) # horizontal swipe left to scroll right
+			first_card.end_pointer(fc + Vector2(-120, 2))
+			if mode._hand_scroll_x <= 0.0 or mode._event_seq != seq_pre_scroll:
+				zooms_ok = false
+	PlayerSettings.reset_defaults()
+	_assert(zooms_ok, "13- and 24-card hands scroll horizontally across 100%, 125%, and 135% zoom without triggering plays on release")
+
+	shell.free()
 	NetworkManager.leave_room()

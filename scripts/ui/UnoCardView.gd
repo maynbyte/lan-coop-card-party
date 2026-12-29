@@ -5,6 +5,17 @@ extends Control
 ## playable golden glow, and mini face-down back support for opponent fans.
 
 signal card_pressed(card_data: Dictionary)
+signal card_preview_started(card_data: Dictionary, card_view: UnoCardView)
+signal card_preview_ended(card_data: Dictionary, card_view: UnoCardView)
+signal card_drag_started(card_data: Dictionary, card_view: UnoCardView, global_pos: Vector2)
+signal card_drag_moved(card_data: Dictionary, card_view: UnoCardView, global_pos: Vector2)
+signal card_drag_ended(card_data: Dictionary, card_view: UnoCardView, global_pos: Vector2)
+signal card_scroll_delta(dx: float)
+
+enum GestureState { IDLE, PRESSED, PREVIEWING, DRAGGING, SCROLLING, CANCELLED }
+
+const LONG_PRESS_SEC := 0.40
+const MOVE_CANCEL_PX := 14.0
 
 const COLOR_HEX := {
 	"Red": "#EF3030",
@@ -41,6 +52,11 @@ const VALUE_SUBTITLES := {
 var card_data: Dictionary = {}
 var _btn: Button
 var _hovered: bool = false
+var gesture_state: int = GestureState.IDLE
+var _press_elapsed: float = 0.0
+var _press_start_global: Vector2 = Vector2.ZERO
+var _last_pointer_global: Vector2 = Vector2.ZERO
+var _active_touch_idx: int = -1
 
 
 func _init() -> void:
@@ -50,6 +66,14 @@ func _init() -> void:
 func _ready() -> void:
 	_build_internal()
 	queue_redraw()
+
+
+func _process(delta: float) -> void:
+	if gesture_state == GestureState.PRESSED:
+		_press_elapsed += delta
+		if _press_elapsed >= LONG_PRESS_SEC:
+			gesture_state = GestureState.PREVIEWING
+			card_preview_started.emit(card_data, self)
 
 
 func configure(data: Dictionary) -> void:
@@ -90,10 +114,130 @@ func _sync_button() -> void:
 	if _btn == null:
 		return
 	var is_mini := bool(card_data.get("mini_back", false))
+	var is_hand := bool(card_data.get("hand_card", false))
 	var playable := bool(card_data.get("playable", true))
-	_btn.visible = not is_mini
-	_btn.disabled = (not playable) or is_mini
-	mouse_filter = Control.MOUSE_FILTER_IGNORE if is_mini else Control.MOUSE_FILTER_PASS
+	if is_hand:
+		# Hand cards use unified gesture input directly on UnoCardView so
+		# unplayable cards still support 400ms long-press preview, scroll, and arrange.
+		_btn.visible = false
+		_btn.disabled = true
+		mouse_filter = Control.MOUSE_FILTER_STOP
+		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if (playable or bool(card_data.get("arrange_mode", false))) else Control.CURSOR_ARROW
+	else:
+		_btn.visible = not is_mini
+		_btn.disabled = (not playable) or is_mini
+		mouse_filter = Control.MOUSE_FILTER_IGNORE if is_mini else Control.MOUSE_FILTER_PASS
+
+
+func begin_pointer(global_pos: Vector2) -> void:
+	gesture_state = GestureState.PRESSED
+	_press_elapsed = 0.0
+	_press_start_global = global_pos
+	_last_pointer_global = global_pos
+	_hovered = true
+	queue_redraw()
+
+
+func move_pointer(global_pos: Vector2) -> void:
+	var delta_start := global_pos - _press_start_global
+	var step := global_pos - _last_pointer_global
+	_last_pointer_global = global_pos
+	if gesture_state == GestureState.PRESSED:
+		if delta_start.length() >= MOVE_CANCEL_PX:
+			var arrange := bool(card_data.get("arrange_mode", false))
+			var scrollable := bool(card_data.get("scrollable", false))
+			var playable := bool(card_data.get("playable", false))
+			if arrange:
+				gesture_state = GestureState.DRAGGING
+				card_drag_started.emit(card_data, self, global_pos)
+			elif scrollable and absf(delta_start.x) > absf(delta_start.y) * 1.15:
+				gesture_state = GestureState.SCROLLING
+				card_scroll_delta.emit(step.x)
+			elif playable:
+				gesture_state = GestureState.DRAGGING
+				card_drag_started.emit(card_data, self, global_pos)
+			elif scrollable:
+				gesture_state = GestureState.SCROLLING
+				card_scroll_delta.emit(step.x)
+			else:
+				gesture_state = GestureState.CANCELLED
+	elif gesture_state == GestureState.DRAGGING:
+		card_drag_moved.emit(card_data, self, global_pos)
+	elif gesture_state == GestureState.SCROLLING:
+		card_scroll_delta.emit(step.x)
+
+
+func end_pointer(global_pos: Vector2) -> void:
+	var prev_state := gesture_state
+	gesture_state = GestureState.IDLE
+	_press_elapsed = 0.0
+	_active_touch_idx = -1
+	_hovered = false
+	queue_redraw()
+	match prev_state:
+		GestureState.PREVIEWING:
+			card_preview_ended.emit(card_data, self)
+		GestureState.DRAGGING:
+			card_drag_ended.emit(card_data, self, global_pos)
+		GestureState.SCROLLING, GestureState.CANCELLED:
+			pass
+		GestureState.PRESSED:
+			if bool(card_data.get("playable", false)) and not bool(card_data.get("arrange_mode", false)):
+				_on_pressed()
+
+
+func cancel_gesture() -> void:
+	var was_preview := (gesture_state == GestureState.PREVIEWING)
+	gesture_state = GestureState.IDLE
+	_press_elapsed = 0.0
+	_active_touch_idx = -1
+	_hovered = false
+	if was_preview:
+		card_preview_ended.emit(card_data, self)
+	queue_redraw()
+
+
+func _gui_input(event: InputEvent) -> void:
+	if not bool(card_data.get("hand_card", false)):
+		return
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
+			if bool(card_data.get("scrollable", false)):
+				card_scroll_delta.emit(56.0)
+				accept_event()
+			return
+		if mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
+			if bool(card_data.get("scrollable", false)):
+				card_scroll_delta.emit(-56.0)
+				accept_event()
+			return
+		if mb.button_index == MOUSE_BUTTON_LEFT:
+			if mb.pressed:
+				begin_pointer(mb.global_position)
+			elif gesture_state != GestureState.IDLE:
+				end_pointer(mb.global_position)
+			accept_event()
+	elif event is InputEventMouseMotion:
+		if gesture_state != GestureState.IDLE:
+			move_pointer((event as InputEventMouseMotion).global_position)
+			accept_event()
+	elif event is InputEventScreenTouch:
+		var st := event as InputEventScreenTouch
+		var gpos := get_global_transform_with_canvas() * st.position
+		if st.pressed and _active_touch_idx == -1:
+			_active_touch_idx = st.index
+			begin_pointer(gpos)
+			accept_event()
+		elif not st.pressed and st.index == _active_touch_idx:
+			end_pointer(gpos)
+			accept_event()
+	elif event is InputEventScreenDrag:
+		var sd := event as InputEventScreenDrag
+		if sd.index == _active_touch_idx and gesture_state != GestureState.IDLE:
+			var gpos := get_global_transform_with_canvas() * sd.position
+			move_pointer(gpos)
+			accept_event()
 
 
 func _draw() -> void:
@@ -109,13 +253,19 @@ func _draw() -> void:
 	var is_deck := bool(card_data.get("deck_stack", false))
 	var is_urgent_draw := bool(card_data.get("urgent_draw", false))
 	var is_table_card := bool(card_data.get("table_card", false))
+	var is_arrange := bool(card_data.get("arrange_mode", false))
 	var radius := int(maxf(8.0, w * 0.13))
 
-	# Golden playable / Jump-In / Urgent Draw aura glow behind the card
-	if not is_mini and not is_table_card and playable and (not is_back or _hovered or is_urgent_draw):
-		var pad_g := 9.0 if is_urgent_draw else 5.0
+	# High-contrast golden playable / Jump-In / Arrange / Urgent Draw aura behind the card
+	if not is_mini and not is_table_card and (playable or is_arrange) and (not is_back or _hovered or is_urgent_draw):
+		var pad_g := 9.0 if is_urgent_draw else (6.0 if (is_jump or _hovered or is_arrange) else 5.0)
 		var glow_sb := StyleBoxFlat.new()
-		glow_sb.bg_color = Color(1.0, 0.87, 0.22, 0.72 if is_urgent_draw else (0.55 if (is_jump or _hovered) else 0.36))
+		if is_arrange:
+			glow_sb.bg_color = Color(0.18, 0.85, 0.95, 0.52)
+		elif is_jump:
+			glow_sb.bg_color = Color(1.0, 0.92, 0.25, 0.78)
+		else:
+			glow_sb.bg_color = Color(1.0, 0.87, 0.22, 0.72 if is_urgent_draw else (0.64 if _hovered else 0.48))
 		glow_sb.set_corner_radius_all(radius + int(pad_g))
 		draw_style_box(glow_sb, Rect2(Vector2(-pad_g, -pad_g), size + Vector2(pad_g * 2.0, pad_g * 2.0)))
 
@@ -135,12 +285,23 @@ func _draw() -> void:
 	sh_sb.set_corner_radius_all(radius)
 	draw_style_box(sh_sb, Rect2(Vector2(2, 5), size))
 
-	# White outer card rim with thick comic outline
-	var outer_border := Color("#FFD43B") if is_jump else ThemeManager.INK_DARK
+	# White outer card rim with clearer playable outline
+	var outer_border := ThemeManager.INK_DARK
+	var outer_w := 3 if not is_mini else 2
+	if not is_mini and not is_table_card and not is_back:
+		if is_arrange:
+			outer_border = Color("#38BDF8")
+			outer_w = 4
+		elif is_jump:
+			outer_border = Color("#FFE066")
+			outer_w = 4
+		elif playable:
+			outer_border = Color("#FFD43B")
+			outer_w = 4
 	var outer_sb := StyleBoxFlat.new()
 	outer_sb.bg_color = Color.WHITE
 	outer_sb.border_color = outer_border
-	outer_sb.set_border_width_all(3 if not is_mini else 2)
+	outer_sb.set_border_width_all(outer_w)
 	outer_sb.set_corner_radius_all(radius)
 	draw_style_box(outer_sb, Rect2(Vector2.ZERO, size))
 
@@ -219,10 +380,10 @@ func _draw() -> void:
 		draw_string_outline(font, jpos, jtxt, HORIZONTAL_ALIGNMENT_LEFT, -1, jsize, 4, ThemeManager.INK_DARK)
 		draw_string(font, jpos, jtxt, HORIZONTAL_ALIGNMENT_LEFT, -1, jsize, Color("#FFD43B"))
 
-	# Gentle dimming for unplayable cards in player hand (not on discard pile)
-	if not is_table_card and not playable:
+	# Clear dimming for unplayable cards in player hand (not on discard pile or arrange mode)
+	if not is_table_card and not playable and not is_arrange:
 		var dim_sb := StyleBoxFlat.new()
-		dim_sb.bg_color = Color(0.08, 0.12, 0.24, 0.36)
+		dim_sb.bg_color = Color(0.08, 0.12, 0.24, 0.42)
 		dim_sb.set_corner_radius_all(radius)
 		draw_style_box(dim_sb, Rect2(Vector2.ZERO, size))
 
