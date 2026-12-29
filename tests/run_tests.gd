@@ -25,6 +25,12 @@ func _run_all() -> void:
 	_test_draw_edges()
 	_test_knockouts()
 	_test_profile_round_trip()
+	_test_separate_clocks()
+	_test_reliable_inputs_and_protocol()
+	_test_bot_levels()
+	_test_touch_controls_and_scrolling()
+	_test_hand_sorting_and_arrange()
+	_test_feedback_and_performance()
 	await get_tree().create_timer(0.15).timeout
 	# Let the audio thread release active streams before headless shutdown.
 	AudioManager.set_levels(0, 0)
@@ -684,3 +690,791 @@ func _test_audio() -> void:
 	# Geometry sanity: upper-left Draw Deck bottom (y=166) stays cleanly above left opponent seat top (anchor 0.34 * 576 = 195.8)
 	_assert(bot_mode._draw_deck_corner.offset_bottom < 576.0 * bot_mode._seat_left_box.anchor_top, "Upper-left Draw Deck stays cleanly above left opponent avatar with no overlap")
 	bot_mode.free()
+
+
+func _test_separate_clocks() -> void:
+	print("-- Testing Separate Match & Turn Clocks --")
+	# Preserve preset defaults
+	_assert(int(UnoSettings.get_preset_rules("classic")["match_timer"]) == 180
+		and int(UnoSettings.get_preset_rules("classic")["turn_timer"]) == 10,
+		"Classic preset preserves 3m match / 10s turn defaults")
+	_assert(int(UnoSettings.get_preset_rules("speed_blitz")["match_timer"]) == 180
+		and int(UnoSettings.get_preset_rules("chaos_stack")["match_timer"]) == 300,
+		"Speed Blitz and Chaos Stack preserve preset clock defaults")
+
+	# Exercise every match_timer x turn_timer combination (4 x 6 = 24 combos)
+	var all_combos_ok := true
+	for mt in UnoSettings.MATCH_TIMER_OPTIONS:
+		for tt in UnoSettings.TURN_TIMER_OPTIONS:
+			var mode := _spawn_uno("classic")
+			mode._rules["match_timer"] = mt
+			mode._rules["turn_timer"] = tt
+			mode._match_time_left = float(mt)
+			mode._final_minute_announced = (mt > 0 and mt <= 60)
+			mode._reset_turn_timer()
+			var st := mode.get_state_for_peer(1)
+			mode.apply_state(st)
+			if mode._match_clock_panel.visible != (mt > 0):
+				all_combos_ok = false
+			if mode._timer_badge.visible != (tt > 0):
+				all_combos_ok = false
+			if tt > 0:
+				if not is_equal_approx(mode._turn_time_left, float(tt)):
+					all_combos_ok = false
+				if mode._local_avatar.turn_time_ratio < 0.9:
+					all_combos_ok = false
+			else:
+				if mode._turn_time_left != 0.0 or mode._local_avatar.turn_time_ratio >= 0.0:
+					all_combos_ok = false
+			mode.free()
+	_assert(all_combos_ok, "All 24 match/turn clock combinations configure HUD visibility, limits and avatar ring cleanly")
+
+	# Both clocks Off: no timeout, no final-minute announcement, no match end after 600s
+	var untimed := _spawn_uno("classic")
+	untimed._rules["match_timer"] = 0
+	untimed._rules["turn_timer"] = 0
+	untimed._match_time_left = 0.0
+	untimed._final_minute_announced = false
+	untimed._reset_turn_timer()
+	var before_pid := untimed._current_pid()
+	for _k in range(10):
+		untimed.host_tick(60.0)
+	_assert(not untimed._game_over and not untimed._final_minute_announced and untimed._current_pid() == before_pid,
+		"Both clocks Off never announces final minute, times out a turn, or ends match")
+	untimed.free()
+
+	# Untimed match + 20s turn clock: never shortens to 5s, drives avatar ring from host time, times out at 20s
+	var timed_turn_only := _spawn_uno("classic")
+	timed_turn_only._rules["match_timer"] = 0
+	timed_turn_only._rules["turn_timer"] = 20
+	timed_turn_only._match_time_left = 0.0
+	timed_turn_only._final_minute_announced = false
+	timed_turn_only._reset_turn_timer()
+	timed_turn_only.host_tick(10.0)
+	var half_st := timed_turn_only.get_state_for_peer(1)
+	timed_turn_only.apply_state(half_st)
+	_assert(not timed_turn_only._final_minute_announced and timed_turn_only._effective_turn_limit() == 20,
+		"Untimed match with 20s turn never shortens turns or fires final-minute announcement")
+	_assert(is_equal_approx(timed_turn_only._local_avatar.turn_time_ratio, 0.5)
+		and (timed_turn_only._avatar_by_pid[2] as CartoonAvatar).turn_time_ratio < 0.0,
+		"Active avatar countdown ring reflects host turn progress while inactive avatars stay hidden")
+	timed_turn_only.free()
+
+	# Timed match + Turn clock Off: final minute triggers without shortening turn clock or timing out
+	var timed_match_only := _spawn_uno("classic")
+	timed_match_only._rules["match_timer"] = 180
+	timed_match_only._rules["turn_timer"] = 0
+	timed_match_only._match_time_left = 60.5
+	timed_match_only._final_minute_announced = false
+	timed_match_only._reset_turn_timer()
+	timed_match_only.host_tick(1.0)
+	_assert(timed_match_only._final_minute_announced and timed_match_only._effective_turn_limit() == 0
+		and timed_match_only._turn_time_left == 0.0 and timed_match_only._current_pid() == 1,
+		"Timed match with Off turn clock announces final minute without enabling turn timeout")
+	_assert(UnoMode.sound_changes({}, timed_match_only.get_state_for_peer(1)).find("tick") == -1,
+		"Disabled turn clock never emits countdown tick audio")
+	timed_match_only.free()
+
+
+func _test_reliable_inputs_and_protocol() -> void:
+	print("-- Testing Reliable Action Envelope & LAN Protocol Versioning --")
+	# Protocol version check produces actionable message for older and newer peers
+	var ok_proto := NetworkManager.validate_peer_protocol(NetworkManager.PROTOCOL_VERSION)
+	var old_proto := NetworkManager.validate_peer_protocol(NetworkManager.PROTOCOL_VERSION - 1)
+	var new_proto := NetworkManager.validate_peer_protocol(NetworkManager.PROTOCOL_VERSION + 1)
+	_assert(bool(ok_proto["ok"]) and not bool(old_proto["ok"]) and "Update" in str(old_proto["reason"]),
+		"Protocol mismatch rejects older peer with actionable update message")
+	_assert(not bool(new_proto["ok"]) and "host" in str(new_proto["reason"]).to_lower(),
+		"Protocol mismatch rejects newer peer with actionable host-update message")
+
+	# HomeScreen flags incompatible discovered rooms
+	var home: Control = load("res://scenes/HomeScreen.tscn").instantiate()
+	add_child(home)
+	home._on_rooms_updated([
+		{"ip": "192.168.1.99", "port": 42424, "room_name": "Old Table", "players": 2, "max_players": 8, "preset_name": "Classic UNO!", "in_game": false, "protocol_version": 1},
+	])
+	var room_btns: Array = home._rooms_list.find_children("*", "Button", true, false)
+	_assert(room_btns.size() == 1 and (room_btns[0] as Button).disabled and (room_btns[0] as Button).text == "UPDATE",
+		"HomeScreen disables join and shows UPDATE badge for incompatible LAN protocol version")
+	home.free()
+
+	# Action envelope: tap across refresh (UID mismatch), duplicate packet, stale Wild choice, legitimate Jump-In, UNO & Catch
+	var mode := _spawn_uno("chaos_stack")
+	mode._discard = [{"uid": 4000, "color": "Red", "value": "5"}]
+	mode._active_color = "Red"
+	mode._turn_idx = 0
+	var r_id := mode._round_id
+	var t_id := mode._turn_id
+	mode._hands[1] = [
+		{"uid": 4101, "color": "Red", "value": "7"},
+		{"uid": 4102, "color": "Blue", "value": "3"},
+		{"uid": 4103, "color": "Wild", "value": "WILD"},
+	]
+	mode._hands[2] = [
+		{"uid": 4201, "color": "Red", "value": "7"},
+		{"uid": 4202, "color": "Green", "value": "4"},
+	]
+	var accepted_before := mode._event_seq
+	var rejects_before := mode._rejected_refresh_count
+
+	# 1) Tap across a hand refresh: client sent stale card_index=0 but UID 4199 no longer in hand -> rejected with refresh
+	mode.handle_action(1, {
+		"type": "play_card",
+		"round_id": r_id,
+		"turn_id": t_id,
+		"action_id": "1:tap-refresh",
+		"card_index": 0,
+		"card_uid": 4199,
+	})
+	_assert(mode._event_seq == accepted_before and mode._rejected_refresh_count == rejects_before + 1 and mode._hands[1].size() == 3,
+		"Tap across a hand refresh with missing UID is rejected and triggers peer state refresh")
+
+	# 2) Valid play + exact duplicate retry -> exactly 1 accepted action
+	var valid_play := {
+		"type": "play_card",
+		"round_id": r_id,
+		"turn_id": t_id,
+		"action_id": "1:play-4101",
+		"card_index": 0,
+		"card_uid": 4101,
+	}
+	mode.handle_action(1, valid_play)
+	mode.handle_action(1, valid_play) # duplicate retry
+	_assert(mode._event_seq == accepted_before + 1 and mode._hands[1].size() == 2 and mode._current_pid() == 2,
+		"Duplicate action packet is deduplicated and applies exactly once")
+
+	# 3) Stale Wild choice carrying old turn_id -> rejected cleanly even if P1 becomes current player again
+	mode._turn_idx = 0 # simulate turn returning later while _turn_id advanced
+	var seq_before_wild := mode._event_seq
+	mode.handle_action(1, {
+		"type": "play_card",
+		"round_id": r_id,
+		"turn_id": t_id, # stale turn_id!
+		"action_id": "1:stale-wild",
+		"card_index": 1,
+		"card_uid": 4103,
+		"chosen_color": "Yellow",
+	})
+	_assert(mode._event_seq == seq_before_wild and mode._hands[1].size() == 2 and mode._active_color == "Red",
+		"Stale Wild choice with outdated turn_id is rejected without consuming card")
+
+	# 4) Legitimate Jump-In by P2 out of turn (carrying earlier turn_id) -> accepted!
+	var seq_before_jump := mode._event_seq
+	mode.handle_action(2, {
+		"type": "play_card",
+		"round_id": r_id,
+		"turn_id": t_id, # older turn_id, but exact match Red 7 is a legal Jump-In!
+		"action_id": "2:jump-4201",
+		"card_index": 0,
+		"card_uid": 4201,
+	})
+	_assert(mode._event_seq == seq_before_jump + 1 and mode._hands[2].size() == 1 and mode._current_pid() == 3,
+		"Legitimate Jump-In remains accepted across turn transitions")
+
+	# 5) Valid Catch and UNO remain available across turn transitions (different turn_id, same round_id)
+	mode.handle_action(1, {
+		"type": "catch_uno",
+		"round_id": r_id,
+		"turn_id": t_id,
+		"action_id": "1:catch-p2",
+		"target_pid": 2,
+	})
+	_assert(mode._hands[2].size() == 3, "Catch UNO remains accepted across turn transitions for the active round")
+
+	# 6) Stale round_id after restart is rejected
+	mode.handle_action(1, {"type": "restart"})
+	var seq_new_round := mode._event_seq
+	mode.handle_action(1, {
+		"type": "draw_card",
+		"round_id": r_id, # old round_id!
+		"turn_id": mode._turn_id,
+		"action_id": "1:old-round-draw",
+	})
+	_assert(mode._event_seq == seq_new_round, "Action from an old round_id is rejected after restart")
+	mode.free()
+
+
+func _test_bot_levels() -> void:
+	print("-- Testing Four Fair Bot Difficulty Levels --")
+	# 1) Fairness invariant: changing ONLY hidden opponent hands and deck order with fixed seed produces identical decisions across all 4 levels
+	var fairness_ok := true
+	for diff in UnoBotPolicy.DIFFICULTIES:
+		var roster := {
+			1: {"id": 1, "name": "Alice", "color": "#4DABF7", "ready": true, "is_bot": false},
+			-1: {"id": -1, "name": "Bot Ada", "color": "#FF6B6B", "ready": true, "is_bot": true, "bot_difficulty": diff},
+			-2: {"id": -2, "name": "Bot Kai", "color": "#51CF66", "ready": true, "is_bot": true, "bot_difficulty": diff},
+		}
+		var decisions: Array = []
+		for variant in range(2):
+			NetworkManager.game_settings = UnoSettings.get_preset_rules("chaos_stack")
+			var mode: UnoMode = load("res://scripts/modes/UnoMode.gd").new()
+			add_child(mode)
+			mode.setup_mode(true, 1, roster, [1, -1, -2])
+			mode._discard = [{"uid": 3000, "color": "Red", "value": "5"}]
+			mode._active_color = "Red"
+			mode._turn_idx = 1 # Bot Ada's turn
+			mode._hands[-1] = [
+				{"uid": 3101, "color": "Red", "value": "3"},
+				{"uid": 3102, "color": "Blue", "value": "5"},
+				{"uid": 3103, "color": "Blue", "value": "9"},
+				{"uid": 3104, "color": "Wild", "value": "WILD"},
+			]
+			# Mutate ONLY hidden opponent hands (same counts!) and deck order between variants
+			if variant == 0:
+				mode._hands[1] = [{"uid": 3201, "color": "Green", "value": "1"}, {"uid": 3202, "color": "Yellow", "value": "8"}]
+				mode._hands[-2] = [{"uid": 3301, "color": "Red", "value": "2"}, {"uid": 3302, "color": "Blue", "value": "7"}]
+				mode._deck = [{"uid": 3401, "color": "Yellow", "value": "4"}, {"uid": 3402, "color": "Green", "value": "6"}]
+			else:
+				mode._hands[1] = [{"uid": 3291, "color": "Red", "value": "DRAW2"}, {"uid": 3292, "color": "Wild", "value": "WILD4"}]
+				mode._hands[-2] = [{"uid": 3391, "color": "Yellow", "value": "SKIP"}, {"uid": 3392, "color": "Green", "value": "9"}]
+				mode._deck = [{"uid": 3492, "color": "Blue", "value": "0"}, {"uid": 3491, "color": "Red", "value": "1"}]
+			var rng := RandomNumberGenerator.new()
+			rng.seed = 424242
+			var ctx := mode.build_bot_context(-1)
+			decisions.append(UnoBotPolicy.choose_action(ctx, rng))
+			mode.free()
+		if decisions[0] != decisions[1]:
+			fairness_ok = false
+	_assert(fairness_ok, "Changing only hidden opponent hands or deck order with a fixed seed yields identical bot decisions for all 4 levels")
+
+	# 2) Exercise all 4 levels across all 6 presets and mandatory draws
+	var presets_ok := true
+	for preset in UnoSettings.PRESETS:
+		var preset_id := str(preset["id"])
+		for diff in UnoBotPolicy.DIFFICULTIES:
+			var r := {
+				1: {"id": 1, "name": "Alice", "color": "#4DABF7", "ready": true, "is_bot": false},
+				-1: {"id": -1, "name": "Bot 1", "color": "#FF6B6B", "ready": true, "is_bot": true, "bot_difficulty": diff},
+				-2: {"id": -2, "name": "Bot 2", "color": "#51CF66", "ready": true, "is_bot": true, "bot_difficulty": diff},
+				-3: {"id": -3, "name": "Bot 3", "color": "#FFD43B", "ready": true, "is_bot": true, "bot_difficulty": diff},
+			}
+			NetworkManager.game_settings = UnoSettings.get_preset_rules(preset_id)
+			var m: UnoMode = load("res://scripts/modes/UnoMode.gd").new()
+			add_child(m)
+			m.setup_mode(true, 1, r, [1, -1, -2, -3])
+			m.set_bot_seed(1001)
+			m._turn_idx = 1
+			# Mandatory draw case: no playable card in bot hand
+			m._discard = [{"uid": 3500, "color": "Red", "value": "5"}]
+			m._active_color = "Red"
+			m._hands[-1] = [{"uid": 3501, "color": "Blue", "value": "2"}]
+			var ctx_draw := m.build_bot_context(-1)
+			var act_draw := UnoBotPolicy.choose_action(ctx_draw, m._bot_rng)
+			if str(act_draw.get("type", "")) != "draw_card":
+				presets_ok = false
+			m.host_bot_tick()
+			if m._hands[-1].size() < 2 and not m._eliminated[-1]:
+				presets_ok = false
+			# Mandatory play / legal play case
+			m._turn_idx = 1
+			m._pending_draw = 0
+			m._drew_this_turn = false
+			m._hands[-1] = [
+				{"uid": 3510, "color": "Red", "value": "7"},
+				{"uid": 3511, "color": "Wild", "value": "WILD"},
+				{"uid": 3512, "color": "Green", "value": "3"},
+			]
+			var ctx_play := m.build_bot_context(-1)
+			var act_play := UnoBotPolicy.choose_action(ctx_play, m._bot_rng)
+			if str(act_play.get("type", "")) != "play_card":
+				presets_ok = false
+			m.free()
+	_assert(presets_ok, "All four bot levels handle legal plays and mandatory draws cleanly across all six presets")
+
+	# 3) Normal favors strongest color; Hard conserves Wild cards and pressures opponents near UNO
+	var base_players := [
+		{"pid": -1, "card_count": 4, "eliminated": false, "uno_safe": false, "team": ""},
+		{"pid": 1, "card_count": 6, "eliminated": false, "uno_safe": false, "team": ""},
+	]
+	var normal_hand := [
+		{"uid": 10, "color": "Red", "value": "5"},
+		{"uid": 11, "color": "Blue", "value": "5"},
+		{"uid": 12, "color": "Blue", "value": "8"},
+		{"uid": 13, "color": "Blue", "value": "9"},
+	]
+	var normal_ctx := {
+		"difficulty": "normal", "bot_pid": -1, "hand": normal_hand,
+		"legal_moves": [
+			{"card_index": 0, "card_uid": 10, "card": normal_hand[0], "jump_in": false},
+			{"card_index": 1, "card_uid": 11, "card": normal_hand[1], "jump_in": false},
+		],
+		"drew_this_turn": false, "pending_draw": 0, "active_color": "Red",
+		"top_card": {"color": "Red", "value": "5"}, "direction": 1,
+		"rules": UnoSettings.get_preset_rules("classic"), "players": base_players,
+		"public_history": [], "catchable": [],
+	}
+	var normal_choice := UnoBotPolicy.choose_action(normal_ctx, RandomNumberGenerator.new())
+	_assert(int(normal_choice["card_uid"]) == 11, "Normal bot favors its strongest color (Blue over Red)")
+
+	var hard_hand := [
+		{"uid": 20, "color": "Wild", "value": "WILD"},
+		{"uid": 21, "color": "Red", "value": "3"},
+		{"uid": 22, "color": "Red", "value": "DRAW2"},
+	]
+	var hard_ctx := normal_ctx.duplicate(true)
+	hard_ctx["difficulty"] = "hard"
+	hard_ctx["hand"] = hard_hand
+	hard_ctx["legal_moves"] = [
+		{"card_index": 0, "card_uid": 20, "card": hard_hand[0], "jump_in": false},
+		{"card_index": 1, "card_uid": 21, "card": hard_hand[1], "jump_in": false},
+	]
+	_assert(int(UnoBotPolicy.choose_action(hard_ctx, RandomNumberGenerator.new())["card_uid"]) == 21,
+		"Hard bot conserves Wild card when a colored play is available")
+
+	hard_ctx["players"] = [
+		{"pid": -1, "card_count": 3, "eliminated": false, "uno_safe": false, "team": ""},
+		{"pid": 1, "card_count": 1, "eliminated": false, "uno_safe": true, "team": ""},
+	]
+	hard_ctx["legal_moves"] = [
+		{"card_index": 1, "card_uid": 21, "card": hard_hand[1], "jump_in": false},
+		{"card_index": 2, "card_uid": 22, "card": hard_hand[2], "jump_in": false},
+	]
+	_assert(int(UnoBotPolicy.choose_action(hard_ctx, RandomNumberGenerator.new())["card_uid"]) == 22,
+		"Hard bot pressures opponent at 1 card with DRAW2 instead of a plain number")
+
+	# 4) Hard/Expert catch missed UNO calls only after reaction delay (allowing human reaction first)
+	var catch_roster := {
+		1: {"id": 1, "name": "Alice", "color": "#4DABF7", "ready": true, "is_bot": false},
+		-1: {"id": -1, "name": "Bot Hard", "color": "#FF6B6B", "ready": true, "is_bot": true, "bot_difficulty": "hard"},
+	}
+	NetworkManager.game_settings = UnoSettings.get_preset_rules("classic")
+	var cmode: UnoMode = load("res://scripts/modes/UnoMode.gd").new()
+	add_child(cmode)
+	cmode.setup_mode(true, 1, catch_roster, [1, -1])
+	cmode._hands[1] = [{"uid": 3601, "color": "Red", "value": "4"}]
+	cmode._uno_safe[1] = false
+	cmode._turn_idx = 0 # Human's turn, but Hard bot is watching
+	cmode.host_tick(0.5)
+	cmode.host_bot_tick()
+	_assert(cmode._hands[1].size() == 1, "Hard bot delays catch at 0.5s to allow human reaction")
+	cmode.host_tick(1.3) # total 1.8s >= 1.6s delay
+	cmode.host_bot_tick()
+	_assert(cmode._hands[1].size() == 3, "Hard bot catches uncalled UNO after reaction delay")
+	cmode.free()
+
+	# 5) Expert estimates opponent void color from public draw history and pivots to exploit it
+	var exp_hand := [
+		{"uid": 30, "color": "Green", "value": "5"},
+		{"uid": 31, "color": "Yellow", "value": "5"},
+		{"uid": 32, "color": "Green", "value": "9"},
+		{"uid": 33, "color": "Yellow", "value": "9"},
+	]
+	var exp_ctx := {
+		"difficulty": "expert", "bot_pid": -1, "hand": exp_hand,
+		"legal_moves": [
+			{"card_index": 0, "card_uid": 30, "card": exp_hand[0], "jump_in": false},
+			{"card_index": 1, "card_uid": 31, "card": exp_hand[1], "jump_in": false},
+		],
+		"drew_this_turn": false, "pending_draw": 0, "active_color": "Red",
+		"top_card": {"color": "Red", "value": "5"}, "direction": 1,
+		"rules": UnoSettings.get_preset_rules("classic"),
+		"players": [
+			{"pid": -1, "card_count": 4, "eliminated": false, "uno_safe": false, "team": ""},
+			{"pid": 1, "card_count": 2, "eliminated": false, "uno_safe": false, "team": ""},
+		],
+		"public_history": [
+			{"type": "draw_card", "actor_pid": 1, "active_color": "Yellow", "penalty": false, "count": 1},
+			{"type": "draw_card", "actor_pid": 1, "active_color": "Yellow", "penalty": false, "count": 1},
+		],
+		"catchable": [],
+	}
+	_assert(int(UnoBotPolicy.choose_action(exp_ctx, RandomNumberGenerator.new())["card_uid"]) == 31,
+		"Expert bot infers opponent void color (Yellow) from public draws and pivots to Yellow")
+
+	# 6) Lobby per-bot difficulty selector defaults to Normal and updates per bot
+	var err := NetworkManager.host_room("Bot Lobby Test", 42497)
+	_assert(err == OK, "Host room starts for bot difficulty lobby check")
+	NetworkManager.add_bot()
+	var bid := -1
+	_assert(str(NetworkManager.players[bid].get("bot_difficulty", "")) == "normal", "Added bot defaults to Normal difficulty")
+	NetworkManager.set_bot_difficulty(bid, "expert")
+	_assert(str(NetworkManager.players[bid].get("bot_difficulty", "")) == "expert", "Host can update per-bot difficulty to Expert")
+	var lobby: Control = load("res://scenes/LobbyScreen.tscn").instantiate()
+	add_child(lobby)
+	var diff_btn: Button = null
+	for b in lobby._players_box.find_children("*", "Button", true, false):
+		if (b as Button).text == "EXPERT":
+			diff_btn = b as Button
+			break
+	_assert(diff_btn != null, "Lobby renders per-bot difficulty selector button")
+	if diff_btn != null:
+		diff_btn.pressed.emit()
+	_assert(str(NetworkManager.players[bid].get("bot_difficulty", "")) == "easy", "Tapping per-bot selector cycles Expert -> Easy")
+	lobby.free()
+	NetworkManager.leave_room()
+
+
+func _test_touch_controls_and_scrolling() -> void:
+	print("-- Testing Unified Touch Controls & Large-Hand Scrolling --")
+	var err := NetworkManager.host_room("Touch UX Test", 42496)
+	_assert(err == OK, "Host room starts for touch UX tests")
+	NetworkManager.add_bot()
+	NetworkManager.apply_uno_preset("seven_zero")
+	var shell: Control = load("res://scenes/GameShell.tscn").instantiate()
+	add_child(shell)
+	shell.load_mode("uno")
+	var mode: UnoMode = shell._active_mode as UnoMode
+	mode._discard = [{"uid": 7500, "color": "Red", "value": "5"}]
+	mode._active_color = "Red"
+	mode._turn_idx = 0
+	mode._hands[1] = [
+		{"uid": 7501, "color": "Red", "value": "3"},
+		{"uid": 7502, "color": "Blue", "value": "9"},
+		{"uid": 7503, "color": "Wild", "value": "WILD"},
+		{"uid": 7504, "color": "Red", "value": "7"},
+		{"uid": 7505, "color": "Green", "value": "4"},
+		{"uid": 7506, "color": "Yellow", "value": "8"},
+		{"uid": 7507, "color": "Blue", "value": "1"},
+	]
+	mode.apply_state(mode.get_state_for_peer(1))
+	_assert(mode._hand_fan_stage.get_child_count() == 7 and mode._hand_max_scroll == 0.0 and not mode._hand_scroll_right_btn.visible,
+		"7-card hand uses non-scrolling curved fan")
+
+	var fan_center := mode._hand_fan_stage.get_global_rect().get_center()
+	var discard_center := mode._discard_stage.get_global_rect().get_center()
+
+	# 1) 400ms hold previews card (even an unplayable card) and release never plays it
+	var unplayable_cv: UnoCardView = null
+	var playable_cv: UnoCardView = null
+	var wild_cv: UnoCardView = null
+	var seven_cv: UnoCardView = null
+	for ch in mode._hand_fan_stage.get_children():
+		var cv := ch as UnoCardView
+		var uid := int(cv.card_data.get("uid", 0))
+		if uid == 7502:
+			unplayable_cv = cv
+		elif uid == 7501:
+			playable_cv = cv
+		elif uid == 7503:
+			wild_cv = cv
+		elif uid == 7504:
+			seven_cv = cv
+	var seq_before := mode._event_seq
+	unplayable_cv.begin_pointer(fan_center)
+	unplayable_cv._process(0.25)
+	_assert(not mode._preview_overlay.visible, "Hold under 400ms does not open preview yet")
+	unplayable_cv._process(0.20)
+	_assert(mode._preview_overlay.visible and mode._preview_card_uid == 7502, "400ms hold opens card preview overlay")
+	unplayable_cv.end_pointer(fan_center)
+	_assert(not mode._preview_overlay.visible and mode._event_seq == seq_before, "Releasing preview hides overlay and never triggers a play")
+
+	# 2) Movement cancels the 400ms hold; cancelled drop back in hand area never plays
+	playable_cv.begin_pointer(fan_center)
+	playable_cv._process(0.20)
+	playable_cv.move_pointer(fan_center + Vector2(0, -30)) # moved > 14px -> cancels hold, enters DRAGGING
+	playable_cv._process(0.50)
+	_assert(not mode._preview_overlay.visible and mode._drag_ghost.visible, "Movement cancels 400ms hold and starts drag")
+	playable_cv.end_pointer(fan_center + Vector2(0, 30)) # drop back in hand area (outside discard zone)
+	_assert(not mode._drag_ghost.visible and mode._event_seq == seq_before and mode._hands[1].size() == 7,
+		"Cancelled drop outside discard zone snaps back without playing")
+
+	# 3) Wild and 7-Swap modals support Cancel without playing, and close safely on expiration
+	wild_cv.begin_pointer(fan_center)
+	wild_cv.end_pointer(fan_center)
+	_assert(mode._modal_backdrop.visible and mode._modal_cancel_btn.visible, "Tapping Wild opens color picker with Cancel button")
+	mode._modal_cancel_btn.pressed.emit()
+	_assert(not mode._modal_backdrop.visible and mode._event_seq == seq_before and mode._hands[1].size() == 7,
+		"Cancel closes Wild dialog without playing card")
+
+	seven_cv.begin_pointer(fan_center)
+	seven_cv.end_pointer(fan_center)
+	_assert(mode._modal_backdrop.visible and mode._pending_swap_card_uid == 7504, "Tapping 7 opens 7-Swap target dialog")
+	# Simulate turn expiring before player picks a target -> modal closes safely
+	mode._turn_idx = 1
+	mode.apply_state(mode.get_state_for_peer(1))
+	_assert(not mode._modal_backdrop.visible and mode._pending_swap_card_uid == 0,
+		"Expired 7-Swap selection closes safely when turn changes")
+
+	# 4) Dragging a playable card into the discard drop zone plays the intended UID
+	mode._turn_idx = 0
+	mode.apply_state(mode.get_state_for_peer(1))
+	for ch in mode._hand_fan_stage.get_children():
+		if int((ch as UnoCardView).card_data.get("uid", 0)) == 7501:
+			playable_cv = ch as UnoCardView
+			break
+	playable_cv.begin_pointer(fan_center)
+	playable_cv.move_pointer(discard_center)
+	playable_cv.end_pointer(discard_center)
+	_assert(mode._event_seq == seq_before + 1 and int(mode._top_card()["uid"]) == 7501,
+		"Drag to discard zone plays the intended card UID")
+
+	# 5) Horizontal scrolling above 12 cards (13 and 24 cards) across 100%, 125%, 135% zoom without playing on release
+	var zooms_ok := true
+	shell.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	mode.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	for zp in [100, 125, 135]:
+		PlayerSettings.set_pref("zoom_percent", zp)
+		var target_w := 1280.0 if zp <= 100 else (948.0 if zp >= 135 else 1024.0)
+		var target_h := 720.0 if zp <= 100 else (533.0 if zp >= 135 else 576.0)
+		shell.size = Vector2(target_w, target_h)
+		mode.size = Vector2(target_w, target_h)
+		for hand_n in [13, 24]:
+			mode._turn_idx = 0
+			mode._hand_scroll_x = 0.0
+			mode._hands[1] = []
+			for i in range(hand_n):
+				mode._hands[1].append({"uid": 7600 + i, "color": UnoMode.COLORS[i % 4], "value": str(i % 9 + 1)})
+			mode.apply_state(mode.get_state_for_peer(1))
+			if mode._hand_fan_stage.get_child_count() != hand_n:
+				zooms_ok = false
+			if mode._hand_max_scroll <= 0.0 or not mode._hand_scroll_right_btn.visible:
+				zooms_ok = false
+			var seq_pre_scroll := mode._event_seq
+			var first_card := mode._hand_fan_stage.get_child(0) as UnoCardView
+			var fc := mode._hand_fan_stage.get_global_rect().get_center()
+			first_card.begin_pointer(fc)
+			first_card.move_pointer(fc + Vector2(-120, 2)) # horizontal swipe left to scroll right
+			first_card.end_pointer(fc + Vector2(-120, 2))
+			if mode._hand_scroll_x <= 0.0 or mode._event_seq != seq_pre_scroll:
+				zooms_ok = false
+	PlayerSettings.reset_defaults()
+	_assert(zooms_ok, "13- and 24-card hands scroll horizontally across 100%, 125%, and 135% zoom without triggering plays on release")
+
+	shell.free()
+	NetworkManager.leave_room()
+
+
+func _test_hand_sorting_and_arrange() -> void:
+	print("-- Testing Hand Sorting (Color/Value/Manual) & Arrange Mode --")
+	# 1) Legacy auto_sort_hand on/off maps to Color / Manual cleanly
+	var legacy_off_path := "user://test-legacy-sort-off-%s.cfg" % Time.get_ticks_usec()
+	var cfg := ConfigFile.new()
+	cfg.set_value("appearance", "auto_sort_hand", false)
+	cfg.save(legacy_off_path)
+	PlayerSettings.hand_sort_mode = "color"
+	PlayerSettings.load_settings(legacy_off_path)
+	_assert(PlayerSettings.hand_sort_mode == "manual" and not PlayerSettings.auto_sort_hand,
+		"Legacy auto_sort_hand=false migrates to Manual sort mode")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(legacy_off_path))
+
+	var legacy_on_path := "user://test-legacy-sort-on-%s.cfg" % Time.get_ticks_usec()
+	var cfg2 := ConfigFile.new()
+	cfg2.set_value("appearance", "auto_sort_hand", true)
+	cfg2.save(legacy_on_path)
+	PlayerSettings.hand_sort_mode = "manual"
+	PlayerSettings.load_settings(legacy_on_path)
+	_assert(PlayerSettings.hand_sort_mode == "color" and PlayerSettings.auto_sort_hand,
+		"Legacy auto_sort_hand=true migrates to Color sort mode")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(legacy_on_path))
+
+	# 2) Color vs Value sorting preserves authoritative card_index untouched
+	var err := NetworkManager.host_room("Sort Test", 42495)
+	_assert(err == OK, "Host room starts for hand sorting tests")
+	NetworkManager.add_bot()
+	var shell: Control = load("res://scenes/GameShell.tscn").instantiate()
+	add_child(shell)
+	shell.load_mode("uno")
+	var mode: UnoMode = shell._active_mode as UnoMode
+	mode._discard = [{"uid": 8100, "color": "Red", "value": "5"}]
+	mode._active_color = "Red"
+	mode._turn_idx = 0
+	mode._hands[1] = [
+		{"uid": 8101, "color": "Yellow", "value": "2"},
+		{"uid": 8102, "color": "Red", "value": "9"},
+		{"uid": 8103, "color": "Blue", "value": "2"},
+		{"uid": 8104, "color": "Wild", "value": "WILD"},
+	]
+	PlayerSettings.set_pref("hand_sort_mode", "color")
+	mode.apply_state(mode.get_state_for_peer(1))
+	var color_uids := mode._cached_hand_cards.map(func(c: Dictionary) -> int: return int(c["uid"]))
+	_assert(color_uids == [8102, 8103, 8101, 8104], "Color sort orders Red -> Blue -> Yellow -> Wild")
+	_assert(int(mode._cached_hand_cards[0]["card_index"]) == 1, "Color sort preserves host authoritative card_index")
+
+	PlayerSettings.set_pref("hand_sort_mode", "value")
+	mode.apply_state(mode.get_state_for_peer(1))
+	var value_uids := mode._cached_hand_cards.map(func(c: Dictionary) -> int: return int(c["uid"]))
+	_assert(value_uids == [8103, 8101, 8102, 8104], "Value sort orders 2s -> 9 -> Wild (color tie-break)")
+
+	# 3) Explicit Arrange mode reorders local UIDs without playing or mutating authoritative hand indices
+	mode.set_arrange_mode(true)
+	_assert(mode._arrange_mode and PlayerSettings.hand_sort_mode == "manual", "Arrange mode enables Manual ordering")
+	var seq_before := mode._event_seq
+	var drag_cv := mode._hand_fan_stage.get_child(0) as UnoCardView # uid 8103
+	var last_cv := mode._hand_fan_stage.get_child(3) as UnoCardView
+	var start_pos := drag_cv.get_global_rect().get_center()
+	var drop_pos := last_cv.get_global_rect().get_center()
+	drag_cv.begin_pointer(start_pos)
+	drag_cv.move_pointer(drop_pos)
+	drag_cv.end_pointer(drop_pos)
+	var after_arrange := mode._cached_hand_cards.map(func(c: Dictionary) -> int: return int(c["uid"]))
+	_assert(after_arrange == [8101, 8102, 8104, 8103] and mode._event_seq == seq_before,
+		"Dragging card in Arrange mode reorders locally without playing a card")
+	_assert(int(mode._hands[1][0]["uid"]) == 8101 and int(mode._hands[1][2]["uid"]) == 8103,
+		"Authoritative host hand order remains unchanged after Arrange reorder")
+	mode.set_arrange_mode(false)
+
+	# 4) Manual order preserved by UID across timer updates, draws, removals, and swaps
+	mode.host_tick(0.55)
+	var after_timer := mode._cached_hand_cards.map(func(c: Dictionary) -> int: return int(c["uid"]))
+	_assert(after_timer == [8101, 8102, 8104, 8103], "Manual UID order persists across timer updates")
+
+	# Draw adds a new card at the end without scrambling existing local order
+	mode._hands[1].append({"uid": 8105, "color": "Green", "value": "6"})
+	mode.apply_state(mode.get_state_for_peer(1))
+	var after_draw := mode._cached_hand_cards.map(func(c: Dictionary) -> int: return int(c["uid"]))
+	_assert(after_draw == [8101, 8102, 8104, 8103, 8105], "Drawing a card appends new UID while preserving manual order")
+
+	# Playing a manually positioned card plays the exact intended UID and reconciles removal cleanly
+	var red9_cv: UnoCardView = null
+	for ch in mode._hand_fan_stage.get_children():
+		if int((ch as UnoCardView).card_data.get("uid", 0)) == 8102:
+			red9_cv = ch as UnoCardView
+			break
+	red9_cv._on_pressed()
+	var after_play := mode._cached_hand_cards.map(func(c: Dictionary) -> int: return int(c["uid"]))
+	_assert(int(mode._top_card()["uid"]) == 8102 and after_play == [8101, 8104, 8103, 8105],
+		"Playing a manually reordered card plays exact UID and reconciles removal")
+
+	# Full hand swap replaces old UIDs cleanly with new hand's UIDs
+	mode._hands[1] = [
+		{"uid": 8201, "color": "Green", "value": "1"},
+		{"uid": 8202, "color": "Red", "value": "4"},
+	]
+	mode.apply_state(mode.get_state_for_peer(1))
+	var after_swap := mode._cached_hand_cards.map(func(c: Dictionary) -> int: return int(c["uid"]))
+	_assert(after_swap == [8201, 8202], "Hand swap reconciles manual order cleanly to new UIDs")
+
+	PlayerSettings.reset_defaults()
+	shell.free()
+	NetworkManager.leave_room()
+
+
+func _test_feedback_and_performance() -> void:
+	print("-- Testing Feedback, 5-Entry History, Accessibility & Node Reuse --")
+	PlayerSettings.reset_defaults()
+	AudioManager.set_levels(80, 0)
+	AudioManager.last_voice_cue = ""
+
+	# 1) Accessibility & performance preferences (reduced motion, shake, 30/60 FPS, opt-in voice cues)
+	_assert(not PlayerSettings.voice_cues_enabled, "Voice cues default to off (opt-in)")
+	_assert(not AudioManager.play_voice_cue("uno_call") and AudioManager.last_voice_cue == "",
+		"Disabled voice cues never play audio")
+	PlayerSettings.set_pref("voice_cues_enabled", true)
+	_assert(AudioManager.play_voice_cue("uno_call") and AudioManager.last_voice_cue == "uno_call",
+		"Opt-in voice cues play cleared bundled clip when enabled")
+	PlayerSettings.set_pref("screen_shake", "off")
+	_assert(is_equal_approx(PlayerSettings.get_shake_scale(), 0.0), "Screen shake Off yields 0.0 scale")
+	PlayerSettings.set_pref("screen_shake", "low")
+	_assert(is_equal_approx(PlayerSettings.get_shake_scale(), 0.45), "Screen shake Low yields 0.45 scale")
+	PlayerSettings.set_pref("screen_shake", "normal")
+	_assert(is_equal_approx(PlayerSettings.get_shake_scale(), 1.0), "Screen shake Normal yields 1.0 scale")
+	PlayerSettings.set_pref("reduced_motion", true)
+	_assert(is_equal_approx(PlayerSettings.get_shake_scale(), 0.0), "Reduced Motion suppresses screen shake")
+	PlayerSettings.set_pref("fps_limit", 30)
+	_assert(Engine.max_fps == 30, "30 FPS cap applies directly to Engine.max_fps")
+	var tmp_cfg := "user://test_v15_perf_prefs.cfg"
+	PlayerSettings.save_settings(tmp_cfg)
+	PlayerSettings.fps_limit = 60
+	PlayerSettings.reduced_motion = false
+	PlayerSettings.screen_shake = "normal"
+	PlayerSettings.voice_cues_enabled = false
+	PlayerSettings.load_settings(tmp_cfg)
+	_assert(PlayerSettings.fps_limit == 30 and PlayerSettings.reduced_motion and PlayerSettings.voice_cues_enabled,
+		"FPS cap, Reduced Motion and Voice Cues persist across save/load")
+	PlayerSettings.reset_defaults()
+	_assert(Engine.max_fps == 60, "Resetting defaults restores 60 FPS cap")
+
+	# 2) Public 5-entry history with monotonic sequence IDs & private draws
+	var err := NetworkManager.host_room("Polish Test", 42494)
+	_assert(err == OK, "Host room starts for feedback and performance tests")
+	NetworkManager.add_bot("normal")
+	NetworkManager.add_bot("hard")
+	var shell: Control = load("res://scenes/GameShell.tscn").instantiate()
+	add_child(shell)
+	shell.load_mode("uno")
+	var mode: UnoMode = shell._active_mode as UnoMode
+
+	var hist_lbl_0: Label = mode._history_labels[0] as Label
+	mode._record_event("play_card", 1, {"color": "Red", "value": "3"})
+	mode._record_event("draw_card", 2, {"count": 1, "penalty": false, "secret_card": "Blue 9"})
+	mode._record_event("pass_turn", 2)
+	mode._record_event("play_card", 3, {"color": "Red", "value": "DRAW2"})
+	mode._record_event("draw_card", 1, {"count": 2, "penalty": true})
+	mode._record_event("call_uno", 2)
+	mode._record_event("catch_uno", 1, {"target_pid": 3, "target_name": "Bot 2"})
+
+	var st := mode.get_state_for_peer(1)
+	var hist: Array = st.get("event_history", [])
+	_assert(hist.size() == 5, "Public history keeps strictly the latest 5 actions")
+	var monotonic := true
+	for hi in range(1, hist.size()):
+		if int(hist[hi]["seq"]) <= int(hist[hi - 1]["seq"]):
+			monotonic = false
+			break
+	_assert(monotonic, "Public history sequence IDs are strictly monotonic")
+	var draw_private := true
+	for entry in hist:
+		var ed: Dictionary = entry
+		if str(ed.get("type", "")) == "draw_card":
+			if ed.has("color") or ed.has("value") or ed.has("secret_card") or ed.has("card") or ed.has("cards"):
+				draw_private = false
+			if str(ed.get("summary", "")).find("Blue 9") != -1:
+				draw_private = false
+	_assert(draw_private, "Draw entries in public history keep drawn cards private")
+
+	mode.apply_state(st)
+	_assert(mode._history_labels.size() == 5 and mode._history_labels[0] == hist_lbl_0 and hist_lbl_0.visible,
+		"History drawer reuses its 5 pre-allocated Label nodes cleanly")
+
+	# 3) No duplicate sound on timer refresh
+	var baseline_seq := mode._last_played_seq
+	var s1 := mode.get_state_for_peer(1)
+	mode.apply_state(s1)
+	var s2 := mode.get_state_for_peer(1)
+	s2["turn_time_left"] = float(s2.get("turn_time_left", 10.0)) - 0.5
+	var changes_on_refresh: Array = UnoMode.sound_changes(s1, s2, 1)
+	mode.apply_state(s2)
+	_assert(changes_on_refresh.is_empty() and mode._last_played_seq == baseline_seq,
+		"Timer refresh emits no duplicate sound cues and does not replay animations")
+
+	# 4) Animated stack banner distinguishes +2, +4, and +6+ penalties
+	mode._pending_draw = 2
+	mode.apply_state(mode.get_state_for_peer(1))
+	var sb2 := mode._stack_banner.get_theme_stylebox("panel") as StyleBoxFlat
+	var lbl2 := mode._stack_lbl.text
+	mode._pending_draw = 4
+	mode.apply_state(mode.get_state_for_peer(1))
+	var sb4 := mode._stack_banner.get_theme_stylebox("panel") as StyleBoxFlat
+	var lbl4 := mode._stack_lbl.text
+	mode._pending_draw = 6
+	mode.apply_state(mode.get_state_for_peer(1))
+	var sb6 := mode._stack_banner.get_theme_stylebox("panel") as StyleBoxFlat
+	var lbl6 := mode._stack_lbl.text
+	_assert(sb2 != null and sb4 != null and sb6 != null
+		and sb2.bg_color == ThemeManager.BTN_ORANGE and lbl2.find("+2") != -1
+		and sb4.bg_color == ThemeManager.BTN_RED and lbl4.find("+4") != -1
+		and sb6.bg_color == ThemeManager.BTN_PURPLE and lbl6.find("+6") != -1,
+		"Stack banner visually distinguishes +2 (orange), +4 (red), and +6+ (purple) penalties")
+	mode._pending_draw = 0
+
+	# 5) Stable UI node reuse across opponent card updates & timer ticks
+	var opp_pid := int(mode.ordered_player_ids[1])
+	mode.apply_state(mode.get_state_for_peer(1))
+	var opp_widget_before: Dictionary = mode._opponent_seat_widgets.get(opp_pid, {})
+	var opp_root_before: Node = opp_widget_before.get("root", null)
+	var opp_av_before: Node = opp_widget_before.get("avatar", null)
+	var hand_card_before: Node = mode._hand_fan_stage.get_child(0)
+	if (mode._hands[opp_pid] as Array).size() > 2:
+		(mode._hands[opp_pid] as Array).pop_back()
+	mode.apply_state(mode.get_state_for_peer(1))
+	var opp_widget_after: Dictionary = mode._opponent_seat_widgets.get(opp_pid, {})
+	_assert(opp_root_before != null and opp_widget_after.get("root", null) == opp_root_before
+		and opp_widget_after.get("avatar", null) == opp_av_before
+		and mode._hand_fan_stage.get_child(0) == hand_card_before,
+		"Opponent seat nodes, avatars, and local hand cards are reused without rebuild churn")
+
+	# 6) Gentle win celebration fires once on game_over and reuses result banner
+	var fx_before_win := mode._fx_layer.get_child_count()
+	mode._game_over = true
+	mode._winner_pid = 1
+	mode.apply_state(mode.get_state_for_peer(1))
+	var result_child_before: Node = mode._result_mount.get_child(0) if mode._result_mount.get_child_count() > 0 else null
+	var fx_after_win := mode._fx_layer.get_child_count()
+	mode.apply_state(mode.get_state_for_peer(1))
+	var result_child_after: Node = mode._result_mount.get_child(0) if mode._result_mount.get_child_count() > 0 else null
+	_assert(result_child_before != null and result_child_before == result_child_after and fx_after_win > fx_before_win,
+		"Gentle win celebration spawns on victory transition and reuses result overlay on refresh")
+
+	PlayerSettings.reset_defaults()
+	shell.free()
+	NetworkManager.leave_room()

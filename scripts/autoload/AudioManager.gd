@@ -17,12 +17,15 @@ var effects := DEFAULT_EFFECTS
 var _last_effects := DEFAULT_EFFECTS
 var music := 20
 var _theme := AudioStreamPlayer.new()
+var _voice_player := AudioStreamPlayer.new()
 var _players: Dictionary[String, AudioStreamPlayer] = {}
+var last_voice_cue: String = ""
 
 
 func _ready() -> void:
 	_theme.stream = load("res://assets/audio/table.ogg")
 	add_child(_theme)
+	add_child(_voice_player)
 	for cue: String in SOUNDS:
 		var player := AudioStreamPlayer.new()
 		player.stream = load("res://assets/audio/sfx/%s.wav" % cue)
@@ -45,6 +48,14 @@ func _on_node_added(node: Node) -> void:
 			node.pressed.connect(play.bind(cue))
 
 
+const VOICE_CUES := {
+	"uno_call": {"clip": "call", "pitch": 1.16},
+	"catch": {"clip": "catch", "pitch": 1.12},
+	"jump_in": {"clip": "jump", "pitch": 1.18},
+	"win": {"clip": "clap", "pitch": 1.06},
+}
+
+
 func play(cue: String) -> void:
 	if effects == 0:
 		return
@@ -53,6 +64,24 @@ func play(cue: String) -> void:
 		_players["impact"].play()
 	elif _players.has(cue):
 		_players[cue].play()
+
+
+## Optional opt-in voice cues using cleared original bundled clips.
+func play_voice_cue(voice_id: String) -> bool:
+	if effects == 0 or PlayerSettings == null or not PlayerSettings.voice_cues_enabled:
+		return false
+	if not VOICE_CUES.has(voice_id):
+		return false
+	var spec: Dictionary = VOICE_CUES[voice_id]
+	var clip := str(spec.get("clip", ""))
+	if clip.is_empty() or not _players.has(clip):
+		return false
+	_voice_player.stream = _players[clip].stream
+	_voice_player.pitch_scale = float(spec.get("pitch", 1.0))
+	_voice_player.volume_linear = effects / 100.0
+	_voice_player.play()
+	last_voice_cue = voice_id
+	return true
 
 
 func enable_effects(enabled: bool) -> void:
@@ -68,6 +97,9 @@ func set_levels(sfx_percent: int, music_percent: int) -> void:
 		if effects == 0:
 			player.stop()
 		player.volume_linear = effects / 100.0
+	if effects == 0:
+		_voice_player.stop()
+	_voice_player.volume_linear = effects / 100.0
 	_theme.volume_linear = music / 100.0
 	if music > 0 and not _theme.playing:
 		_theme.play()

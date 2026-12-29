@@ -551,8 +551,8 @@ func _refresh_host_view(ordered: Array, pcount: int, rules: Dictionary, active_p
 		_rules_grid.remove_child(c)
 		c.queue_free()
 
-	_add_segment_rule_card("Match Timer", "Final minute shortens timed turns", "match_timer", [180, 300, 600], ["3 min", "5 min", "10 min"])
-	_add_segment_rule_card("Turn Shot Clock", "Auto-plays a card at 0s (5s <1m)", "turn_timer", [10, 15, 0], ["10s", "15s", "Off"])
+	_add_segment_rule_card("Match Timer", "Timed match ends at 00:00 (final min ≤5s)", "match_timer", UnoSettings.MATCH_TIMER_OPTIONS, ["Off", "3m", "5m", "10m"])
+	_add_segment_rule_card("Turn Shot Clock", "Auto-plays at 0s; Off = relaxed turns", "turn_timer", UnoSettings.TURN_TIMER_OPTIONS, ["Off", "5s", "10s", "15s", "20s", "30s"])
 	_add_segment_rule_card("Starting Cards", "Initial cards dealt per player", "hand_size", [5, 7, 10], ["5", "7", "10"])
 	_add_segment_rule_card("Draw Stacking", "Chain +2/+4 draw penalties", "stacking", ["off", "same", "escalating"], ["Off", "Same", "Any+"])
 	_add_toggle_rule_card("7-0 Hand Swap", "7 swaps hand, 0 rotates all", "seven_zero")
@@ -633,18 +633,40 @@ func _build_player_card(pid: int, p: Dictionary, idx: int, team_mode: bool, allo
 	if pid == 1:
 		row.add_child(ThemeManager.make_badge("HOST", ThemeManager.BTN_YELLOW, ThemeManager.INK_DARK))
 	elif is_bot_p:
-		row.add_child(ThemeManager.make_badge("BOT", ThemeManager.BTN_BLUE, Color.WHITE))
+		var b_diff := UnoBotPolicy.normalize_difficulty(str(p.get("bot_difficulty", "normal")))
+		var diff_cols := {
+			"easy": ThemeManager.BTN_GREEN,
+			"normal": ThemeManager.BTN_BLUE,
+			"hard": ThemeManager.BTN_ORANGE,
+			"expert": ThemeManager.BTN_PURPLE,
+		}
+		var diff_col: Color = diff_cols.get(b_diff, ThemeManager.BTN_BLUE)
+		if allow_bot_remove:
+			var diff_btn := Button.new()
+			diff_btn.text = UnoBotPolicy.get_label(b_diff).to_upper()
+			diff_btn.tooltip_text = "Tap to change bot level"
+			diff_btn.custom_minimum_size = Vector2(72, 30)
+			diff_btn.add_theme_font_size_override("font_size", 11)
+			ThemeManager.style_accent_button(diff_btn, diff_col, Color.WHITE)
+			AudioManager.set_button_cue(diff_btn, "swatch")
+			diff_btn.pressed.connect(func():
+				NetworkManager.set_bot_difficulty(pid, UnoBotPolicy.next_difficulty(b_diff))
+			)
+			row.add_child(diff_btn)
+		else:
+			row.add_child(ThemeManager.make_badge("BOT • %s" % UnoBotPolicy.get_label(b_diff).to_upper(), diff_col, Color.WHITE))
 
 	if team_mode:
 		var team_a := (idx % 2) == 0
 		row.add_child(ThemeManager.make_badge("A" if team_a else "B", ThemeManager.BTN_BLUE if team_a else ThemeManager.BTN_ORANGE, Color.WHITE))
 
 	var is_ready := bool(p.get("ready", false))
-	row.add_child(ThemeManager.make_badge(
-		"READY!" if is_ready else "WAIT",
-		ThemeManager.BTN_GREEN if is_ready else ThemeManager.BTN_BLUE,
-		Color.WHITE
-	))
+	if not (allow_bot_remove and is_bot_p):
+		row.add_child(ThemeManager.make_badge(
+			"READY!" if is_ready else "WAIT",
+			ThemeManager.BTN_GREEN if is_ready else ThemeManager.BTN_BLUE,
+			Color.WHITE
+		))
 
 	if allow_bot_remove and is_bot_p:
 		var rm_btn := Button.new()
@@ -719,6 +741,7 @@ func _add_segment_rule_card(title: String, subtitle: String, key: String, values
 	seg_row.add_theme_constant_override("separation", 4)
 	v.add_child(seg_row)
 
+	var compact := values.size() >= 5
 	for i in range(values.size()):
 		var opt_val = values[i]
 		var is_sel: bool = (opt_val == cur)
@@ -726,12 +749,20 @@ func _add_segment_rule_card(title: String, subtitle: String, key: String, values
 		btn.text = str(labels[i])
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		btn.custom_minimum_size.y = 30
-		btn.add_theme_font_size_override("font_size", 12)
+		btn.add_theme_font_size_override("font_size", 11 if compact else 12)
 		if is_sel:
 			ThemeManager.style_accent_button(btn, ThemeManager.BTN_YELLOW, ThemeManager.INK_DARK)
 		else:
 			ThemeManager.style_accent_button(btn, ThemeManager.BTN_BLUE, Color.WHITE)
 			btn.modulate = Color(1, 1, 1, 0.82)
+		if compact:
+			for st in ["normal", "hover", "pressed", "focus"]:
+				var sb := btn.get_theme_stylebox(st)
+				if sb is StyleBoxFlat:
+					var dup: StyleBoxFlat = sb.duplicate()
+					dup.content_margin_left = 4
+					dup.content_margin_right = 4
+					btn.add_theme_stylebox_override(st, dup)
 		AudioManager.set_button_cue(btn, "swatch")
 		btn.pressed.connect(func(): NetworkManager.update_game_setting(key, opt_val))
 		seg_row.add_child(btn)

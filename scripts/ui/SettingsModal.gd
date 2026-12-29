@@ -78,11 +78,18 @@ func _build_ui() -> void:
 	close_btn.pressed.connect(close_modal)
 	hdr.add_child(close_btn)
 
-	# Two-Column Preferences Grid
+	# Scrollable Two-Column Preferences Grid (fits cleanly at 100%, 125%, and 135% zoom)
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	outer_v.add_child(scroll)
+
 	var cols := HBoxContainer.new()
+	cols.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	cols.add_theme_constant_override("separation", 16)
-	outer_v.add_child(cols)
+	scroll.add_child(cols)
 
 	_left_col = VBoxContainer.new()
 	_left_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -146,16 +153,18 @@ func _rebuild_controls() -> void:
 		_right_col.remove_child(c)
 		c.queue_free()
 
-	# LEFT COLUMN: Appearance & Table
+	# LEFT COLUMN: Appearance, Hand & Performance
 	var l_hdr := Label.new()
-	l_hdr.text = "APPEARANCE & TABLE"
+	l_hdr.text = "APPEARANCE & PERFORMANCE"
 	ThemeManager.style_comic_label(l_hdr, 13, ThemeManager.BTN_ORANGE, 3)
 	_left_col.add_child(l_hdr)
 
 	_add_segment_card(_left_col, "Menu Theme", "menu_theme", ["cartoon", "sunset", "night"], ["Day", "Sunset", "Night"], PlayerSettings.menu_theme)
 	_add_segment_card(_left_col, "Table Felt", "table_felt", ["emerald", "royal", "arcade"], ["Emerald", "Royal", "Arcade"], PlayerSettings.table_felt)
 	_add_segment_card(_left_col, "Screen Zoom", "zoom_percent", [100, 125, 135], ["100%", "125%", "135%"], PlayerSettings.zoom_percent)
-	_add_toggle_card(_left_col, "Auto-Sort Hand", "Group cards neatly by color", "auto_sort_hand", PlayerSettings.auto_sort_hand)
+	_add_segment_card(_left_col, "Hand Sort", "hand_sort_mode", ["color", "value", "manual"], ["Color", "Value", "Manual"], PlayerSettings.hand_sort_mode)
+	_add_segment_card(_left_col, "Frame Rate Cap", "fps_limit", [30, 60], ["30 FPS", "60 FPS"], PlayerSettings.fps_limit)
+	_add_toggle_card(_left_col, "Reduced Motion", "Calm effects & disable bounces", "reduced_motion", PlayerSettings.reduced_motion)
 
 	# RIGHT COLUMN: Gameplay & Feedback
 	var r_hdr := Label.new()
@@ -164,6 +173,8 @@ func _rebuild_controls() -> void:
 	_right_col.add_child(r_hdr)
 
 	_add_toggle_card(_right_col, "Sound Effects", "Card swooshes & alert chimes", "sfx_enabled", PlayerSettings.sfx_enabled)
+	_add_toggle_card(_right_col, "Voice Cues (Opt-In)", "Optional vocal callouts & cheers", "voice_cues_enabled", PlayerSettings.voice_cues_enabled)
+	_add_segment_card(_right_col, "Screen Shake", "screen_shake", ["off", "low", "normal"], ["Off", "Low", "Normal"], PlayerSettings.screen_shake)
 	_add_toggle_card(_right_col, "Haptic Vibration", "Vibrate on plays & catches", "haptics_enabled", PlayerSettings.haptics_enabled)
 	_add_toggle_card(_right_col, "Draw Hint Arrow", "Point to deck when no cards match", "draw_hint_arrow", PlayerSettings.draw_hint_arrow)
 	_add_toggle_card(_right_col, "In-Game Emotes", "Show and hear player reactions", "emotes_enabled", PlayerSettings.emotes_enabled)
