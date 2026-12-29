@@ -155,7 +155,7 @@ func _rebuild_controls() -> void:
 	_add_segment_card(_left_col, "Menu Theme", "menu_theme", ["cartoon", "sunset", "night"], ["Day", "Sunset", "Night"], PlayerSettings.menu_theme)
 	_add_segment_card(_left_col, "Table Felt", "table_felt", ["emerald", "royal", "arcade"], ["Emerald", "Royal", "Arcade"], PlayerSettings.table_felt)
 	_add_segment_card(_left_col, "Screen Zoom", "zoom_percent", [100, 125, 135], ["100%", "125%", "135%"], PlayerSettings.zoom_percent)
-	_add_toggle_card(_left_col, "Auto-Sort Hand", "Group cards neatly by color", "auto_sort_hand", PlayerSettings.auto_sort_hand)
+	_add_segment_card(_left_col, "Hand Sort", "hand_sort_mode", ["color", "value", "manual"], ["Color", "Value", "Manual"], PlayerSettings.hand_sort_mode)
 
 	# RIGHT COLUMN: Gameplay & Feedback
 	var r_hdr := Label.new()

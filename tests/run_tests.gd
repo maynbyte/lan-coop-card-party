@@ -29,6 +29,7 @@ func _run_all() -> void:
 	_test_reliable_inputs_and_protocol()
 	_test_bot_levels()
 	_test_touch_controls_and_scrolling()
+	_test_hand_sorting_and_arrange()
 	await get_tree().create_timer(0.15).timeout
 	# Let the audio thread release active streams before headless shutdown.
 	AudioManager.set_levels(0, 0)
@@ -1228,5 +1229,110 @@ func _test_touch_controls_and_scrolling() -> void:
 	PlayerSettings.reset_defaults()
 	_assert(zooms_ok, "13- and 24-card hands scroll horizontally across 100%, 125%, and 135% zoom without triggering plays on release")
 
+	shell.free()
+	NetworkManager.leave_room()
+
+
+func _test_hand_sorting_and_arrange() -> void:
+	print("-- Testing Hand Sorting (Color/Value/Manual) & Arrange Mode --")
+	# 1) Legacy auto_sort_hand on/off maps to Color / Manual cleanly
+	var legacy_off_path := "user://test-legacy-sort-off-%s.cfg" % Time.get_ticks_usec()
+	var cfg := ConfigFile.new()
+	cfg.set_value("appearance", "auto_sort_hand", false)
+	cfg.save(legacy_off_path)
+	PlayerSettings.hand_sort_mode = "color"
+	PlayerSettings.load_settings(legacy_off_path)
+	_assert(PlayerSettings.hand_sort_mode == "manual" and not PlayerSettings.auto_sort_hand,
+		"Legacy auto_sort_hand=false migrates to Manual sort mode")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(legacy_off_path))
+
+	var legacy_on_path := "user://test-legacy-sort-on-%s.cfg" % Time.get_ticks_usec()
+	var cfg2 := ConfigFile.new()
+	cfg2.set_value("appearance", "auto_sort_hand", true)
+	cfg2.save(legacy_on_path)
+	PlayerSettings.hand_sort_mode = "manual"
+	PlayerSettings.load_settings(legacy_on_path)
+	_assert(PlayerSettings.hand_sort_mode == "color" and PlayerSettings.auto_sort_hand,
+		"Legacy auto_sort_hand=true migrates to Color sort mode")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(legacy_on_path))
+
+	# 2) Color vs Value sorting preserves authoritative card_index untouched
+	var err := NetworkManager.host_room("Sort Test", 42495)
+	_assert(err == OK, "Host room starts for hand sorting tests")
+	NetworkManager.add_bot()
+	var shell: Control = load("res://scenes/GameShell.tscn").instantiate()
+	add_child(shell)
+	shell.load_mode("uno")
+	var mode: UnoMode = shell._active_mode as UnoMode
+	mode._discard = [{"uid": 8100, "color": "Red", "value": "5"}]
+	mode._active_color = "Red"
+	mode._turn_idx = 0
+	mode._hands[1] = [
+		{"uid": 8101, "color": "Yellow", "value": "2"},
+		{"uid": 8102, "color": "Red", "value": "9"},
+		{"uid": 8103, "color": "Blue", "value": "2"},
+		{"uid": 8104, "color": "Wild", "value": "WILD"},
+	]
+	PlayerSettings.set_pref("hand_sort_mode", "color")
+	mode.apply_state(mode.get_state_for_peer(1))
+	var color_uids := mode._cached_hand_cards.map(func(c: Dictionary) -> int: return int(c["uid"]))
+	_assert(color_uids == [8102, 8103, 8101, 8104], "Color sort orders Red -> Blue -> Yellow -> Wild")
+	_assert(int(mode._cached_hand_cards[0]["card_index"]) == 1, "Color sort preserves host authoritative card_index")
+
+	PlayerSettings.set_pref("hand_sort_mode", "value")
+	mode.apply_state(mode.get_state_for_peer(1))
+	var value_uids := mode._cached_hand_cards.map(func(c: Dictionary) -> int: return int(c["uid"]))
+	_assert(value_uids == [8103, 8101, 8102, 8104], "Value sort orders 2s -> 9 -> Wild (color tie-break)")
+
+	# 3) Explicit Arrange mode reorders local UIDs without playing or mutating authoritative hand indices
+	mode.set_arrange_mode(true)
+	_assert(mode._arrange_mode and PlayerSettings.hand_sort_mode == "manual", "Arrange mode enables Manual ordering")
+	var seq_before := mode._event_seq
+	var drag_cv := mode._hand_fan_stage.get_child(0) as UnoCardView # uid 8103
+	var last_cv := mode._hand_fan_stage.get_child(3) as UnoCardView
+	var start_pos := drag_cv.get_global_rect().get_center()
+	var drop_pos := last_cv.get_global_rect().get_center()
+	drag_cv.begin_pointer(start_pos)
+	drag_cv.move_pointer(drop_pos)
+	drag_cv.end_pointer(drop_pos)
+	var after_arrange := mode._cached_hand_cards.map(func(c: Dictionary) -> int: return int(c["uid"]))
+	_assert(after_arrange == [8101, 8102, 8104, 8103] and mode._event_seq == seq_before,
+		"Dragging card in Arrange mode reorders locally without playing a card")
+	_assert(int(mode._hands[1][0]["uid"]) == 8101 and int(mode._hands[1][2]["uid"]) == 8103,
+		"Authoritative host hand order remains unchanged after Arrange reorder")
+	mode.set_arrange_mode(false)
+
+	# 4) Manual order preserved by UID across timer updates, draws, removals, and swaps
+	mode.host_tick(0.55)
+	var after_timer := mode._cached_hand_cards.map(func(c: Dictionary) -> int: return int(c["uid"]))
+	_assert(after_timer == [8101, 8102, 8104, 8103], "Manual UID order persists across timer updates")
+
+	# Draw adds a new card at the end without scrambling existing local order
+	mode._hands[1].append({"uid": 8105, "color": "Green", "value": "6"})
+	mode.apply_state(mode.get_state_for_peer(1))
+	var after_draw := mode._cached_hand_cards.map(func(c: Dictionary) -> int: return int(c["uid"]))
+	_assert(after_draw == [8101, 8102, 8104, 8103, 8105], "Drawing a card appends new UID while preserving manual order")
+
+	# Playing a manually positioned card plays the exact intended UID and reconciles removal cleanly
+	var red9_cv: UnoCardView = null
+	for ch in mode._hand_fan_stage.get_children():
+		if int((ch as UnoCardView).card_data.get("uid", 0)) == 8102:
+			red9_cv = ch as UnoCardView
+			break
+	red9_cv._on_pressed()
+	var after_play := mode._cached_hand_cards.map(func(c: Dictionary) -> int: return int(c["uid"]))
+	_assert(int(mode._top_card()["uid"]) == 8102 and after_play == [8101, 8104, 8103, 8105],
+		"Playing a manually reordered card plays exact UID and reconciles removal")
+
+	# Full hand swap replaces old UIDs cleanly with new hand's UIDs
+	mode._hands[1] = [
+		{"uid": 8201, "color": "Green", "value": "1"},
+		{"uid": 8202, "color": "Red", "value": "4"},
+	]
+	mode.apply_state(mode.get_state_for_peer(1))
+	var after_swap := mode._cached_hand_cards.map(func(c: Dictionary) -> int: return int(c["uid"]))
+	_assert(after_swap == [8201, 8202], "Hand swap reconciles manual order cleanly to new UIDs")
+
+	PlayerSettings.reset_defaults()
 	shell.free()
 	NetworkManager.leave_room()

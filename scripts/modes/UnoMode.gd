@@ -24,6 +24,13 @@ const EMOTE_SOUNDS := {
 	"😎": "cool", "😭": "tears", "👏": "clap",
 }
 const COLOR_SORT_ORDER := {"Red": 0, "Blue": 1, "Green": 2, "Yellow": 3, "Wild": 4}
+const VALUE_SORT_ORDER := {
+	"0": 0, "1": 1, "2": 2, "3": 3, "4": 4,
+	"5": 5, "6": 6, "7": 7, "8": 8, "9": 9,
+	"SKIP": 10, "REVERSE": 11, "DRAW2": 12,
+	"SKIP_ALL": 13, "DISCARD_ALL": 14,
+	"WILD": 15, "WILD4": 16, "WILD6": 17, "WILD10": 18,
+}
 
 # Host Authoritative State
 var _rules: Dictionary = {}
@@ -153,6 +160,9 @@ var _preview_card_uid: int = 0
 var _drag_ghost: UnoCardView
 var _dragging_card_data: Dictionary = {}
 var _dragging_card_view: UnoCardView = null
+var _manual_hand_order: Array = [] # Local card UID ordering preserved across refreshes
+var _arrange_mode: bool = false
+var _arrange_btn: Button
 
 
 func _process(delta: float) -> void:
@@ -526,6 +536,25 @@ func _build_ui() -> void:
 	AudioManager.set_button_cue(_hand_scroll_right_btn, "tab")
 	_hand_scroll_right_btn.pressed.connect(func(): _scroll_hand_by(-140.0))
 	add_child(_hand_scroll_right_btn)
+
+	# Explicit Arrange Mode toggle for dragging cards into custom local order
+	_arrange_btn = Button.new()
+	_arrange_btn.visible = false
+	_arrange_btn.text = "⇅ ARRANGE"
+	_arrange_btn.anchor_left = 0.0
+	_arrange_btn.anchor_right = 0.0
+	_arrange_btn.anchor_top = 1.0
+	_arrange_btn.anchor_bottom = 1.0
+	_arrange_btn.offset_left = 74
+	_arrange_btn.offset_right = 184
+	_arrange_btn.offset_top = -156
+	_arrange_btn.offset_bottom = -126
+	_arrange_btn.z_index = 44
+	_arrange_btn.add_theme_font_size_override("font_size", 11)
+	ThemeManager.style_outline_button(_arrange_btn, ThemeManager.INK_DARK)
+	AudioManager.set_button_cue(_arrange_btn, "tab")
+	_arrange_btn.pressed.connect(func(): set_arrange_mode(not _arrange_mode))
+	add_child(_arrange_btn)
 
 	# Bottom-Left Glowing Square Local Player Avatar + Name (right beside gold ⚙ gear, matching reference!)
 	_local_banner = PanelContainer.new()
@@ -2085,16 +2114,14 @@ func apply_state(state: Dictionary) -> void:
 			func(): send_action({"type": "restart"})
 		))
 
-	# Curved Close-Up Foreground Player Hand (Auto-Sorted when enabled in PlayerSettings!)
-	var display_hand := my_hand.duplicate(true)
-	if PlayerSettings != null and PlayerSettings.auto_sort_hand:
-		display_hand.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-			var ca := int(COLOR_SORT_ORDER.get(str(a.get("color", "Wild")), 4))
-			var cb := int(COLOR_SORT_ORDER.get(str(b.get("color", "Wild")), 4))
-			if ca != cb:
-				return ca < cb
-			return str(a.get("value", "")) < str(b.get("value", ""))
-		)
+	if game_over and _arrange_mode:
+		_arrange_mode = false
+	if _arrange_btn != null:
+		_arrange_btn.visible = (not game_over) and my_hand.size() >= 2
+		_sync_arrange_button_visual()
+
+	# Foreground Player Hand sorted by Color, Value, or preserved Manual UID order
+	var display_hand := _sort_and_reconcile_hand(my_hand)
 	# Timer snapshots arrive every 0.5s. Removing a pressed button before
 	# release loses the tap. Compare the full sorted view, including playability.
 	if display_hand != _cached_hand_cards:
@@ -2299,6 +2326,136 @@ func _build_opponent_card_fan(card_count: int, side: String) -> Control:
 	return holder
 
 
+func _sync_arrange_button_visual() -> void:
+	if _arrange_btn == null:
+		return
+	if _arrange_mode:
+		_arrange_btn.text = "✓ DONE"
+		ThemeManager.style_accent_button(_arrange_btn, ThemeManager.BTN_GREEN, Color.WHITE)
+	else:
+		_arrange_btn.text = "⇅ ARRANGE"
+		ThemeManager.style_outline_button(_arrange_btn, ThemeManager.INK_DARK)
+
+
+func set_arrange_mode(enabled: bool) -> void:
+	if _arrange_mode == enabled:
+		return
+	_arrange_mode = enabled
+	_hide_card_preview()
+	_cancel_active_drag()
+	if _arrange_mode:
+		# Seed manual UID order from the current visual order so entering Arrange never jumps cards.
+		var seeded: Array = []
+		for c in _cached_hand_cards:
+			var uid := int(c.get("uid", 0))
+			if uid > 0 and not seeded.has(uid):
+				seeded.append(uid)
+		if not seeded.is_empty():
+			_manual_hand_order = seeded
+		if PlayerSettings != null and PlayerSettings.hand_sort_mode != "manual":
+			PlayerSettings.set_pref("hand_sort_mode", "manual")
+	_sync_arrange_button_visual()
+	if not latest_state.is_empty():
+		_cached_hand_cards = _sort_and_reconcile_hand(latest_state.get("my_hand", []))
+		_rebuild_local_hand_fan()
+
+
+func _reconcile_manual_order(my_hand: Array) -> void:
+	var present: Dictionary = {}
+	var incoming_uids: Array = []
+	for c in my_hand:
+		var uid := int(c.get("uid", 0))
+		if uid > 0:
+			present[uid] = true
+			incoming_uids.append(uid)
+	var kept: Array = []
+	for uid in _manual_hand_order:
+		if present.has(uid) and not kept.has(uid):
+			kept.append(uid)
+	for uid in incoming_uids:
+		if not kept.has(uid):
+			kept.append(uid)
+	_manual_hand_order = kept
+
+
+func _sort_and_reconcile_hand(my_hand: Array) -> Array:
+	var display_hand := my_hand.duplicate(true)
+	_reconcile_manual_order(display_hand)
+	var sort_mode := PlayerSettings.hand_sort_mode if PlayerSettings != null else "color"
+	if sort_mode == "manual":
+		var pos_by_uid: Dictionary = {}
+		for i in range(_manual_hand_order.size()):
+			pos_by_uid[int(_manual_hand_order[i])] = i
+		display_hand.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+			var pa := int(pos_by_uid.get(int(a.get("uid", 0)), 999999))
+			var pb := int(pos_by_uid.get(int(b.get("uid", 0)), 999999))
+			if pa != pb:
+				return pa < pb
+			return int(a.get("card_index", 0)) < int(b.get("card_index", 0))
+		)
+	elif sort_mode == "value":
+		display_hand.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+			var va := int(VALUE_SORT_ORDER.get(str(a.get("value", "")), 99))
+			var vb := int(VALUE_SORT_ORDER.get(str(b.get("value", "")), 99))
+			if va != vb:
+				return va < vb
+			var ca := int(COLOR_SORT_ORDER.get(str(a.get("color", "Wild")), 4))
+			var cb := int(COLOR_SORT_ORDER.get(str(b.get("color", "Wild")), 4))
+			if ca != cb:
+				return ca < cb
+			return int(a.get("uid", 0)) < int(b.get("uid", 0))
+		)
+	else:
+		display_hand.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+			var ca := int(COLOR_SORT_ORDER.get(str(a.get("color", "Wild")), 4))
+			var cb := int(COLOR_SORT_ORDER.get(str(b.get("color", "Wild")), 4))
+			if ca != cb:
+				return ca < cb
+			var va := int(VALUE_SORT_ORDER.get(str(a.get("value", "")), 99))
+			var vb := int(VALUE_SORT_ORDER.get(str(b.get("value", "")), 99))
+			if va != vb:
+				return va < vb
+			return int(a.get("uid", 0)) < int(b.get("uid", 0))
+		)
+	return display_hand
+
+
+func reorder_manual_card(card_uid: int, target_index: int) -> bool:
+	var cur_idx := _manual_hand_order.find(card_uid)
+	if cur_idx == -1 or _manual_hand_order.size() < 2:
+		return false
+	var clamped := clampi(target_index, 0, _manual_hand_order.size() - 1)
+	if clamped == cur_idx:
+		return false
+	_manual_hand_order.remove_at(cur_idx)
+	_manual_hand_order.insert(clamped, card_uid)
+	if PlayerSettings != null and PlayerSettings.hand_sort_mode != "manual":
+		PlayerSettings.set_pref("hand_sort_mode", "manual")
+	if not latest_state.is_empty():
+		_cached_hand_cards = _sort_and_reconcile_hand(latest_state.get("my_hand", []))
+		_rebuild_local_hand_fan()
+	return true
+
+
+func _compute_arrange_drop_index(global_pos: Vector2) -> int:
+	var cards := _hand_fan_stage.get_children()
+	if cards.is_empty():
+		return 0
+	var local_x := global_pos.x - _hand_fan_stage.get_global_rect().position.x
+	var best_idx := 0
+	var best_dist := INF
+	for i in range(cards.size()):
+		var cv := cards[i] as UnoCardView
+		if cv == null:
+			continue
+		var cx := cv.position.x + cv.size.x * 0.5
+		var d := absf(local_x - cx)
+		if d < best_dist:
+			best_dist = d
+			best_idx = i
+	return best_idx
+
+
 func _rebuild_local_hand_fan() -> void:
 	clear_children(_hand_fan_stage)
 	var scrollable := _cached_hand_cards.size() > HAND_SCROLL_THRESHOLD
@@ -2307,6 +2464,7 @@ func _rebuild_local_hand_fan() -> void:
 		var c_cfg: Dictionary = c.duplicate(true)
 		c_cfg["hand_card"] = true
 		c_cfg["scrollable"] = scrollable
+		c_cfg["arrange_mode"] = _arrange_mode
 		c_cfg["min_size"] = Vector2(102, 146)
 		cv.configure(c_cfg)
 		cv.card_pressed.connect(_on_hand_card_tapped)
@@ -2504,25 +2662,33 @@ func _on_card_drag_started(card: Dictionary, view: UnoCardView, global_pos: Vect
 		var cfg := card.duplicate(true)
 		cfg["hand_card"] = false
 		cfg["table_card"] = true
-		cfg["playable"] = true
+		cfg["playable"] = not _arrange_mode
+		cfg["arrange_mode"] = _arrange_mode
 		cfg["min_size"] = Vector2(96, 138)
 		_drag_ghost.configure(cfg)
 		_drag_ghost.size = Vector2(96, 138)
 		_drag_ghost.global_position = global_pos - _drag_ghost.size * 0.5
 		_drag_ghost.visible = true
 	if _discard_drop_ring != null:
-		_discard_drop_ring.visible = true
-		_update_drop_ring_visual(is_in_discard_drop_zone(global_pos))
+		_discard_drop_ring.visible = not _arrange_mode
+		if not _arrange_mode:
+			_update_drop_ring_visual(is_in_discard_drop_zone(global_pos))
 
 
 func _on_card_drag_moved(_card: Dictionary, _view: UnoCardView, global_pos: Vector2) -> void:
 	if _drag_ghost != null and _drag_ghost.visible:
 		_drag_ghost.global_position = global_pos - _drag_ghost.size * 0.5
-	if _discard_drop_ring != null and _discard_drop_ring.visible:
+	if not _arrange_mode and _discard_drop_ring != null and _discard_drop_ring.visible:
 		_update_drop_ring_visual(is_in_discard_drop_zone(global_pos))
 
 
 func _on_card_drag_ended(card: Dictionary, view: UnoCardView, global_pos: Vector2) -> void:
+	if _arrange_mode:
+		var target_idx := _compute_arrange_drop_index(global_pos)
+		var card_uid := int(card.get("uid", 0))
+		_cancel_active_drag()
+		reorder_manual_card(card_uid, target_idx)
+		return
 	var dropped_in_zone := is_in_discard_drop_zone(global_pos)
 	var was_playable := bool(card.get("playable", false))
 	_cancel_active_drag()
