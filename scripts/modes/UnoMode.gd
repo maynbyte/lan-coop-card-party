@@ -51,6 +51,7 @@ var _next_uid: int = 1
 var _event_seq: int = 0
 var _last_event: Dictionary = {}
 var _winner_pid: int = 0
+var _winner_team := ""
 # Keep this counter across restarts. Timer snapshots repeat the latest action.
 var _sound_id := 0
 var _sounds: Array = []
@@ -608,8 +609,35 @@ func _build_ui() -> void:
 
 # --- Host Authoritative Game Logic ---
 
+func on_player_left(peer_id: int) -> void:
+	if not is_host_mode or not ordered_player_ids.has(peer_id):
+		return
+	# Choose the successor in the original seating order, including reversed play.
+	# A departing player's pending penalty is cancelled, never passed to a bystander.
+	var leaving_turn := _current_pid() == peer_id
+	if leaving_turn and not _game_over:
+		_pending_draw = 0
+		_pending_draw_tier = 0
+		_advance_turn()
+	var current := _current_pid()
+	_return_hand_to_deck(peer_id)
+	ordered_player_ids.erase(peer_id)
+	_turn_idx = maxi(0, ordered_player_ids.find(current))
+	roster.erase(peer_id)
+	_hands.erase(peer_id)
+	_eliminated.erase(peer_id)
+	_uno_safe.erase(peer_id)
+	_teams.erase(peer_id)
+	if not _game_over:
+		_check_last_side_standing()
+		if not _game_over and leaving_turn:
+			_log_line = "%s goes next." % get_player_name(_current_pid())
+	sync_all_peers()
+
+
 func host_start_game() -> void:
 	_winner_pid = 0
+	_winner_team = ""
 	_last_event = {}
 	_mark_sound("shuffle")
 	_rules = NetworkManager.game_settings.duplicate(true)
@@ -808,15 +836,38 @@ func _handle_turn_timeout() -> void:
 	elif _drew_this_turn:
 		handle_action(cur, {"type": "pass_turn"})
 	else:
-		_mark_sound("draw")
-		_hands[cur].append_array(_draw_from_deck(1))
-		_uno_safe[cur] = false
-		_log_line = "⏱ Time up! %s had no playable card and drew 1." % get_player_name(cur)
-		_check_mercy_elimination(cur)
-		if not _game_over:
-			_advance_turn(1)
-		_record_event("draw_card", cur, {"count": 1, "penalty": false})
+		_draw_for_turn(cur, true)
 		sync_all_peers()
+
+
+# Use the same draw rule on manual turns, bot turns and timeouts. A timeout
+# keeps the drawn cards and ends the turn, even if the last card matches.
+func _draw_for_turn(pid: int, timed_out: bool = false) -> void:
+	_mark_sound("draw")
+	var until_match := str(_rules.get("draw_mode", "draw_one")) == "draw_until"
+	var limit := int(_rules.get("mercy_limit", 0))
+	var count := 0
+	var matched := false
+	while limit <= 0 or _hands[pid].size() < limit:
+		var pulled := _draw_from_deck(1)
+		if pulled.is_empty():
+			break
+		_hands[pid].append(pulled[0])
+		_uno_safe[pid] = false
+		count += 1
+		matched = bool(_can_play_card(pid, pulled[0])["ok"])
+		if matched or not until_match:
+			break
+	_record_event("draw_card", pid, {"count": count, "penalty": false})
+	if _check_mercy_elimination(pid):
+		return
+	var prefix := "⏱ Time up! " if timed_out else ""
+	_log_line = "%s%s drew %d card(s)." % [prefix, get_player_name(pid), count]
+	if matched and not timed_out:
+		_drew_this_turn = true
+		_log_line += " Play or pass!"
+	else:
+		_advance_turn()
 
 
 func _can_play_card(pid: int, card: Dictionary) -> Dictionary:
@@ -874,9 +925,11 @@ func host_tick(delta: float) -> void:
 			_final_minute_announced = true
 			if turn_cfg > 0 and _turn_time_left > 5.0:
 				_turn_time_left = 5.0
-			_log_line = "🔥 FINAL MINUTE! Turn timer drops to 5 SECONDS!"
-			_record_event("final_minute", _current_pid(), {})
-			NetworkManager.broadcast_toast("🔥 FINAL MINUTE! 5s TURNS!", "#FF3B3B")
+			_log_line = "🔥 FINAL MINUTE!"
+			if turn_cfg > 0:
+				_log_line += " %ds TURNS!" % _effective_turn_limit()
+			_record_event("final_minute", _current_pid(), {"message": _log_line})
+			NetworkManager.broadcast_toast(_log_line, "#FF3B3B")
 			force_sync = true
 		if _match_time_left <= 0.0:
 			_declare_time_up_winner()
@@ -989,7 +1042,7 @@ func _can_player_call_uno(pid: int) -> bool:
 
 func handle_action(sender_id: int, action: Dictionary) -> void:
 	var a_type := str(action.get("type", ""))
-	if a_type == "restart" and sender_id == 1:
+	if a_type == "restart" and sender_id == 1 and ordered_player_ids.size() >= 2:
 		host_start_game()
 		sync_all_peers()
 		return
@@ -1045,7 +1098,6 @@ func handle_action(sender_id: int, action: Dictionary) -> void:
 
 			_mark_sound("jump" if was_jump else "flight")
 			hand.remove_at(idx)
-			_discard.append(card)
 			var val := str(card["value"])
 			var col := str(card["color"])
 
@@ -1070,6 +1122,8 @@ func handle_action(sender_id: int, action: Dictionary) -> void:
 			else:
 				_log_line = "%s %s %s %s!" % [pname, "JUMPED IN with" if was_jump else "played", _active_color if col == "Wild" else col, val]
 
+			# All matching cards go underneath the action card that was played.
+			_discard.append(card)
 			var ev_card := card.duplicate(true)
 			ev_card["display_color"] = _active_color if col == "Wild" else col
 			_record_event("play_card", sender_id, {
@@ -1110,45 +1164,7 @@ func handle_action(sender_id: int, action: Dictionary) -> void:
 			if _drew_this_turn:
 				return
 
-			_mark_sound("draw")
-			var draw_mode := str(_rules.get("draw_mode", "draw_one"))
-			var drawn_total := 0
-			if draw_mode == "draw_until":
-				var found_playable := false
-				while drawn_total < 12:
-					var pulled := _draw_from_deck(1)
-					if pulled.is_empty():
-						break
-					_hands[sender_id].append(pulled[0])
-					drawn_total += 1
-					_uno_safe[sender_id] = false
-					if bool(_can_play_card(sender_id, pulled[0])["ok"]):
-						found_playable = true
-						break
-				_log_line = "%s drew %d card(s)%s." % [pname, drawn_total, " and found a match!" if found_playable else "."]
-				_check_mercy_elimination(sender_id)
-				if not _game_over:
-					if found_playable:
-						_drew_this_turn = true
-					else:
-						_advance_turn(1)
-			else:
-				var pulled := _draw_from_deck(1)
-				if not pulled.is_empty():
-					drawn_total = 1
-					_hands[sender_id].append(pulled[0])
-					_uno_safe[sender_id] = false
-					_check_mercy_elimination(sender_id)
-					if not _game_over:
-						if bool(_can_play_card(sender_id, pulled[0])["ok"]):
-							_drew_this_turn = true
-							_log_line = "%s drew a playable card — play it or pass!" % pname
-						else:
-							_log_line = "%s drew 1 card." % pname
-							_advance_turn(1)
-				else:
-					_advance_turn(1)
-			_record_event("draw_card", sender_id, {"count": maxi(1, drawn_total), "penalty": false})
+			_draw_for_turn(sender_id)
 			sync_all_peers()
 
 		"pass_turn":
@@ -1195,8 +1211,7 @@ func _apply_card_effect_and_advance(sender_id: int, card: Dictionary, action: Di
 			_hands[victim].append_array(_draw_from_deck(dv))
 			_uno_safe[victim] = false
 			_log_line = "💥 %s took +%d cards and was skipped!" % [get_player_name(victim), dv]
-			_check_mercy_elimination(victim)
-			if not _game_over:
+			if not _check_mercy_elimination(victim):
 				_advance_turn(1)
 		else:
 			_pending_draw += dv
@@ -1256,24 +1271,47 @@ func _apply_take_pending_draw(victim_pid: int, prefix: String) -> void:
 	_hands[victim_pid].append_array(_draw_from_deck(count))
 	_uno_safe[victim_pid] = false
 	_log_line = "%s%s took +%d cards!" % [(prefix + " ") if not prefix.is_empty() else "", get_player_name(victim_pid), count]
-	_check_mercy_elimination(victim_pid)
-	if not _game_over:
+	if not _check_mercy_elimination(victim_pid):
 		_advance_turn(1)
 
 
-func _check_mercy_elimination(pid: int) -> void:
-	var limit := int(_rules.get("mercy_limit", 0))
-	if limit <= 0:
-		return
-	if _hands[pid].size() >= limit:
-		_eliminated[pid] = true
-		_discard.append_array(_hands[pid])
+func _return_hand_to_deck(pid: int) -> void:
+	# Keep private hands out of recent_discard and leave the active card intact.
+	if not _hands[pid].is_empty():
+		_deck.append_array(_hands[pid])
+		_deck.shuffle()
 		_hands[pid] = []
-		_log_line = "☠ NO MERCY! %s hit %d cards and is ELIMINATED!" % [get_player_name(pid), limit]
-		NetworkManager.broadcast_toast("%s eliminated (Mercy Rule)!" % get_player_name(pid), "#9C27B0")
-		var alive := _active_player_ids()
-		if alive.size() == 1:
-			_declare_winner(int(alive[0]))
+
+
+func _check_last_side_standing() -> bool:
+	var alive := _active_player_ids()
+	if alive.is_empty():
+		return false
+	var first := int(alive[0])
+	if alive.size() > 1:
+		if not bool(_rules.get("team_mode", false)):
+			return false
+		for pid in alive:
+			if _teams[pid] != _teams[first]:
+				return false
+	_declare_winner(first)
+	_winner_subtitle = "Last team standing!" if _winner_team != "" else "Last player standing!"
+	return true
+
+
+# An elimination resolves its own turn exactly once, including a matching draw
+# at the limit. Callers must not offer a pass or skip the next player again.
+func _check_mercy_elimination(pid: int) -> bool:
+	var limit := int(_rules.get("mercy_limit", 0))
+	if limit <= 0 or _hands[pid].size() < limit:
+		return false
+	_eliminated[pid] = true
+	_return_hand_to_deck(pid)
+	_log_line = "☠ NO MERCY! %s hit %d cards and is ELIMINATED!" % [get_player_name(pid), limit]
+	NetworkManager.broadcast_toast("%s eliminated (Mercy Rule)!" % get_player_name(pid), "#9C27B0")
+	if not _check_last_side_standing() and pid == _current_pid():
+		_advance_turn()
+	return true
 
 
 func _mark_sound(cue: String) -> void:
@@ -1285,12 +1323,12 @@ func _declare_winner(winner_pid: int) -> void:
 	_winner_pid = winner_pid
 	_game_over = true
 	if bool(_rules.get("team_mode", false)):
-		var win_team := str(_teams.get(winner_pid, "A"))
+		_winner_team = str(_teams[winner_pid])
 		var members: Array = []
 		for pid in ordered_player_ids:
-			if str(_teams.get(pid, "")) == win_team:
+			if str(_teams.get(pid, "")) == _winner_team:
 				members.append(get_player_name(pid))
-		_winner_title = "TEAM %s WINS!" % win_team
+		_winner_title = "TEAM %s WINS!" % _winner_team
 		_winner_subtitle = "%s emptied their hand! Victory for %s!" % [get_player_name(winner_pid), " & ".join(members)]
 	else:
 		_winner_title = "%s WINS UNO!!" % get_player_name(winner_pid).to_upper()
@@ -1312,6 +1350,8 @@ func _hand_points(pid: int) -> int:
 
 
 func _declare_time_up_winner() -> void:
+	if _game_over or _check_last_side_standing():
+		return
 	var actives := _active_player_ids()
 	if actives.is_empty():
 		_game_over = true
@@ -1329,7 +1369,8 @@ func _declare_time_up_winner() -> void:
 			if int(rep.get(t, 0)) == 0:
 				rep[t] = int(pid)
 		var win_team := "A" if (counts["A"] < counts["B"] or (counts["A"] == counts["B"] and pts["A"] <= pts["B"])) else "B"
-		_winner_pid = int(rep.get(win_team, actives[0]))
+		_winner_team = win_team
+		_winner_pid = int(rep[win_team])
 		_game_over = true
 		_winner_title = "TIME'S UP! TEAM %s WINS!" % win_team
 		_winner_subtitle = "Fewest cards remaining (%d cards vs %d cards)!" % [counts[win_team], counts["B" if win_team == "A" else "A"]]
@@ -1424,7 +1465,7 @@ func get_state_for_peer(peer_id: int) -> Dictionary:
 		"game_over": _game_over,
 		"sound_id": _sound_id,
 		"sounds": _sounds.duplicate(),
-		"won": _game_over and (peer_id == _winner_pid or (team_mode and _teams.get(peer_id) == _teams.get(_winner_pid))),
+		"won": _game_over and (peer_id == _winner_pid or (team_mode and _teams.get(peer_id) == _winner_team)),
 		"winner_title": _winner_title,
 		"winner_subtitle": _winner_subtitle,
 	}
@@ -1468,6 +1509,9 @@ static func sound_changes(previous: Dictionary, state: Dictionary, hints_enabled
 
 func apply_state(state: Dictionary) -> void:
 	var had_prev_state := not latest_state.is_empty()
+	var players_changed: bool = state.get("players", []) != latest_state.get("players", [])
+	var catches_changed: bool = state.get("catchable", []) != latest_state.get("catchable", [])
+	var result_changed: bool = state.get("game_over", false) != latest_state.get("game_over", false)
 	var was_my_turn := bool(latest_state.get("is_my_turn", false))
 	for cue: String in sound_changes(latest_state, state, PlayerSettings.draw_hint_arrow):
 		AudioManager.play(cue)
@@ -1552,10 +1596,12 @@ func apply_state(state: Dictionary) -> void:
 	else:
 		opponents = players_arr.duplicate()
 
-	_seat_side_by_pid.clear()
-	_seat_side_by_pid[local_peer_id] = "bottom"
-	_render_opponent_seats(opponents, catchable_map)
-	_render_catch_slam_buttons(catchable_list, game_over)
+	if players_changed or catches_changed:
+		_seat_side_by_pid.clear()
+		_seat_side_by_pid[local_peer_id] = "bottom"
+		_render_opponent_seats(opponents, catchable_map)
+	if catches_changed or result_changed:
+		_render_catch_slam_buttons(catchable_list, game_over)
 
 	# Stack Banner
 	_stack_banner.visible = pending_draw > 0 and not game_over
@@ -1660,7 +1706,7 @@ func apply_state(state: Dictionary) -> void:
 	_uno_starburst_btn.set_active(bool(state.get("can_call_uno", false)))
 
 	# Hide choice modals if turn ended or game finished
-	if not is_my_turn or game_over:
+	if not is_my_turn or game_over or (players_changed and _pending_swap_card_index >= 0):
 		_pending_wild_card_index = -1
 		_pending_swap_card_index = -1
 		_modal_backdrop.visible = false
@@ -1670,7 +1716,7 @@ func apply_state(state: Dictionary) -> void:
 	_result_backdrop.visible = game_over
 	if game_over:
 		_result_mount.add_child(make_result_banner(
-			true,
+			bool(state.get("won", false)),
 			str(state.get("winner_title", "UNO! WINNER")),
 			str(state.get("winner_subtitle", "")),
 			func(): send_action({"type": "restart"})
@@ -1686,8 +1732,11 @@ func apply_state(state: Dictionary) -> void:
 				return ca < cb
 			return str(a.get("value", "")) < str(b.get("value", ""))
 		)
-	_cached_hand_cards = display_hand
-	_rebuild_local_hand_fan()
+	# Timer snapshots arrive every 0.5s. Removing a pressed button before
+	# release loses the tap. Compare the full sorted view, including playability.
+	if display_hand != _cached_hand_cards:
+		_cached_hand_cards = display_hand
+		_rebuild_local_hand_fan()
 
 	# Trigger Juicy In-Game Animations for newly received game events!
 	var ev: Dictionary = state.get("last_event", {})
@@ -2034,7 +2083,7 @@ func _play_event_animation(ev: Dictionary) -> void:
 			if AudioManager != null:
 				AudioManager.play("catch_alarm")
 			_spawn_shockwave(center_pos, Color("#FF2A4B"), false)
-			_spawn_comic_burst("🔥 FINAL MINUTE! 5s TURNS!", Color("#FFE066"), center_pos - Vector2(0, 44))
+			_spawn_comic_burst(str(ev.get("message", "🔥 FINAL MINUTE!")), Color("#FFE066"), center_pos - Vector2(0, 44))
 			_micro_shake()
 
 		"play_card":
@@ -2111,6 +2160,8 @@ func _play_event_animation(ev: Dictionary) -> void:
 
 		"draw_card":
 			var cnt := int(ev.get("count", 1))
+			if cnt == 0:
+				return
 			var draw_to := Vector2(sz.x * 0.52, sz.y * 0.86) if actor_pid == local_peer_id else actor_pos
 			var volley := clampi(cnt, 1, 4)
 			for vi in range(volley):

@@ -158,6 +158,7 @@ func make_result_banner(won: bool, title: String, subtitle: String, on_restart: 
 
 		var again_btn := Button.new()
 		again_btn.text = "PLAY AGAIN"
+		again_btn.disabled = ordered_player_ids.size() < 2
 		again_btn.custom_minimum_size = Vector2(168, 52)
 		ThemeManager.style_accent_button(again_btn, accent, Color.WHITE)
 		again_btn.pressed.connect(on_restart)

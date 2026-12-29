@@ -21,6 +21,10 @@ func _run_all() -> void:
 	_test_uno_team_coop()
 	_test_full_ui_and_quick_solo()
 	_test_enet_loopback()
+	_test_disconnects()
+	_test_draw_edges()
+	_test_knockouts()
+	_test_profile_round_trip()
 	await get_tree().create_timer(0.15).timeout
 	# Let the audio thread release active streams before headless shutdown.
 	AudioManager.set_levels(0, 0)
@@ -200,6 +204,11 @@ func _test_uno_no_mercy() -> void:
 	mode.handle_action(1, {"type": "play_card", "card_index": 0})
 	_assert(mode._hands[1].size() == 1 and mode._hands[1][0]["color"] == "Blue", "DISCARD_ALL dumps all matching Red cards from hand")
 
+	_assert(mode._top_card().value == "DISCARD_ALL"
+		and not mode._can_play_card(2, {"color": "Blue", "value": "9"}).ok
+		and mode._can_play_card(2, {"color": "Blue", "value": "DISCARD_ALL"}).ok,
+		"Discard All remains on top and controls value matching")
+
 	# Mercy Elimination: pushing P2 to 25+ cards eliminates P2
 	for k in range(25):
 		mode._hands[2].append({"uid": 6100 + k, "color": "Green", "value": "1"})
@@ -280,6 +289,15 @@ func _test_full_ui_and_quick_solo() -> void:
 	lobby._tab_rules_btn.pressed.emit()
 	_assert(not AudioManager._players["tab"].playing, "Reselecting the current tab is silent")
 	_assert(lobby._rules_tab_panel.visible and not lobby._modes_tab_panel.visible, "Host Lobby switches cleanly to Custom Rules tab")
+	_assert(not lobby._host_deal_btn.disabled, "Bots do not block a ready host")
+	NetworkManager.players[2] = {"id": 2, "name": "Guest", "color": "#FF6B6B", "avatar_id": 1, "is_bot": false, "ready": false}
+	NetworkManager.players_updated.emit(NetworkManager.players)
+	NetworkManager.request_start_game()
+	_assert(lobby._host_deal_btn.disabled and not NetworkManager.in_game, "Both UI and host block a deal with an unready guest")
+	NetworkManager.players[2].ready = true
+	NetworkManager.players_updated.emit(NetworkManager.players)
+	_assert(not lobby._host_deal_btn.disabled and NetworkManager.can_start_game(), "Ready guest enables deal")
+	NetworkManager.players.erase(2)
 	lobby.free()
 
 	# PlayerSettings preferences update cleanly
@@ -346,6 +364,16 @@ func _test_full_ui_and_quick_solo() -> void:
 	active._uno_safe[bot_pid] = false
 	active.apply_state(active.get_state_for_peer(1))
 	_assert(active._catch_overlay_box.get_child_count() == 1, "Prominent CATCH! +2 slam button appears for uncalled UNO!")
+
+	# A timer sync must not destroy a button between pointer down and release.
+	var hand_card := active._hand_fan_stage.get_child(0)
+	var catch_button := active._catch_overlay_box.get_child(0)
+	active.host_tick(0.51)
+	_assert(active._hand_fan_stage.get_child(0) == hand_card and active._catch_overlay_box.get_child(0) == catch_button,
+		"Timer-only state retains card and catch buttons for in-progress taps")
+	active._active_color = "Yellow"
+	active.sync_all_peers()
+	_assert(active._hand_fan_stage.get_child(0) != hand_card, "Changed playability refreshes the hand")
 
 	# In-game Emote broadcasts and spawns speech bubble cleanly
 	var fx_before := active._fx_layer.get_child_count()
@@ -420,6 +448,106 @@ func _test_full_ui_and_quick_solo() -> void:
 	_assert(guest_lobby._lobby_cue(joined, ready) == "leave", "Departing player gives leave cue")
 	guest_lobby.free()
 	NetworkManager.players.clear()
+
+
+func _test_disconnects() -> void:
+	var mode := _spawn_uno("chaos_stack")
+	mode._rules.turn_timer = 0
+	mode._turn_idx = 2
+	mode._direction = -1
+	mode._pending_draw = 4
+	mode._pending_draw_tier = 4
+	var deck_size := mode._deck.size()
+	mode.on_player_left(3)
+	_assert(mode._current_pid() == 2 and mode._pending_draw == 0 and mode._pending_draw_tier == 0,
+		"Disconnect advances in reverse order and clears the departed player's stack")
+	_assert(not mode.roster.has(3) and not mode._hands.has(3) and mode._deck.size() == deck_size + 7,
+		"Disconnected player and private hand leave the table, cards return to the deck")
+	mode.host_tick(30.0)
+	_assert(mode.get_state_for_peer(2).is_my_turn, "A connected player can act with the shot clock disabled")
+	mode.handle_action(1, {"type": "restart"})
+	_assert(mode.ordered_player_ids == [1, 2, 4] and not mode._hands.has(3), "Redeal excludes departed players")
+	mode._turn_idx = 2
+	mode._turn_time_left = 4.0
+	mode.on_player_left(2)
+	_assert(mode._current_pid() == 4 and mode._turn_time_left == 4.0, "Off-turn departure preserves turn and time")
+	mode.on_player_left(4)
+	_assert(mode._game_over and mode._winner_pid == 1, "Final opponent leaving ends the round")
+	mode.handle_action(1, {"type": "restart"})
+	_assert(mode._game_over, "Cannot start a one-player rematch")
+	mode.free()
+
+
+func _test_draw_edges() -> void:
+	var mode := _spawn_uno("chaos_stack")
+	mode._discard = [{"uid": 81, "color": "Red", "value": "5"}]
+	mode._active_color = "Red"
+	mode._hands[1] = [{"uid": 82, "color": "Yellow", "value": "2"}]
+	var match_card := {"uid": 83, "color": "Red", "value": "9"}
+	var misses: Array = []
+	for i in range(12):
+		misses.append({"uid": 90 + i, "color": "Blue", "value": str(i % 4 + 1)})
+	mode._deck = [match_card] + misses
+	mode.handle_action(1, {"type": "draw_card"})
+	_assert(mode._last_event.count == 13 and mode._drew_this_turn and mode._current_pid() == 1,
+		"Draw Until Playable reaches a thirteenth-card match")
+	mode.handle_action(1, {"type": "pass_turn"})
+	mode._hands[2] = [misses[0]]
+	mode._deck = [match_card, misses[1], misses[2]]
+	mode._handle_turn_timeout()
+	_assert(mode._last_event.count == 3 and mode._current_pid() == 3, "Timeout respects Draw Until Playable and passes")
+	mode.handle_action(3, {"type": "draw_card"})
+	_assert(mode._last_event.count == 0 and mode._current_pid() == 4, "An exhausted deck passes without a phantom draw")
+	mode._rules.turn_timer = 0
+	mode._match_time_left = 60.1
+	mode.host_tick(0.2)
+	_assert(mode._last_event.message == "🔥 FINAL MINUTE!" and mode._log_line == mode._last_event.message,
+		"Disabled shot clock never announces five-second turns")
+	mode.free()
+
+
+func _test_knockouts() -> void:
+	var mode := _spawn_uno("no_mercy")
+	var top := {"uid": 201, "color": "Red", "value": "5"}
+	mode._discard = [top]
+	mode._active_color = "Red"
+	mode._hands[1] = []
+	for i in range(24):
+		mode._hands[1].append({"uid": 210 + i, "color": "Blue", "value": "1"})
+	mode._deck = [{"uid": 240, "color": "Red", "value": "9"}]
+	mode.handle_action(1, {"type": "draw_card"})
+	_assert(mode._eliminated[1] and not mode._drew_this_turn and mode.get_state_for_peer(2).is_my_turn,
+		"Matching card at the Mercy limit eliminates and advances exactly once")
+	_assert(mode._discard == [top] and mode._deck.size() == 25, "Knockout keeps private cards out of public discards")
+	mode._rules.mercy_limit = 9
+	mode._hands[2][0] = {"uid": 250, "color": "Red", "value": "DRAW2"}
+	mode.handle_action(2, {"type": "play_card", "card_index": 0})
+	mode.handle_action(3, {"type": "draw_card"})
+	_assert(mode._eliminated[3] and mode._current_pid() == 4 and mode._top_card().value == "DRAW2",
+		"Stack knockout preserves the attack card and the next turn")
+	mode.free()
+
+	mode = _spawn_uno("team_coop")
+	mode._rules.mercy_limit = 7
+	mode._check_mercy_elimination(2)
+	_assert(not mode._game_over, "A team with a remaining player stays in the game")
+	mode._check_mercy_elimination(4)
+	_assert(mode._game_over and mode.get_state_for_peer(1).won and mode.get_state_for_peer(3).won,
+		"The surviving team wins immediately after the last opposing knockout")
+	mode.host_tick(301)
+	_assert(not mode.get_state_for_peer(2).won and mode._winner_pid == 1, "Clock cannot award victory to an eliminated team")
+	mode.free()
+
+
+func _test_profile_round_trip() -> void:
+	var path := "user://test-profile-%s.cfg" % Time.get_ticks_usec()
+	NetworkManager.set_local_profile("Zed", "#FFD43B", 3)
+	_assert(NetworkManager.save_local_profile(path) == OK, "Profile writes to local storage")
+	NetworkManager.set_local_profile("Player", "#FF6B9D", 0)
+	NetworkManager.load_local_profile(path)
+	_assert(NetworkManager.local_player_name == "Zed" and NetworkManager.local_avatar_id == 3
+		and NetworkManager.local_avatar_color == "#FFD43B", "Restores name, avatar and ring color together")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 
 
 func _test_enet_loopback() -> void:

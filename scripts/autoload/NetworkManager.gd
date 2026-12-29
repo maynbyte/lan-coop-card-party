@@ -15,6 +15,7 @@ signal game_state_received(state: Dictionary)
 signal toast_received(message: String, accent_hex: String)
 signal emote_received(sender_id: int, emote_id: String)
 
+const PROFILE_PATH := "user://profile.cfg"
 const GAME_PORT := 42424
 const MAX_PLAYERS := 8
 
@@ -33,6 +34,7 @@ var _active_mode_node: Node = null
 
 
 func _ready() -> void:
+	load_local_profile()
 	multiplayer.peer_connected.connect(_on_peer_connected)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 	multiplayer.connected_to_server.connect(_on_connected_to_server)
@@ -56,6 +58,24 @@ func set_local_profile(p_name: String, color_hex: String, avatar_id: int = -1) -
 	local_avatar_color = color_hex
 	if avatar_id >= 0:
 		local_avatar_id = avatar_id % CartoonAvatar.AVATAR_COUNT
+
+
+func save_local_profile(path: String = PROFILE_PATH) -> Error:
+	var cfg := ConfigFile.new()
+	cfg.set_value("player", "name", local_player_name)
+	cfg.set_value("player", "color", local_avatar_color)
+	cfg.set_value("player", "avatar", local_avatar_id)
+	return cfg.save(path)
+
+
+func load_local_profile(path: String = PROFILE_PATH) -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load(path) != OK:
+		return
+	var nickname := str(cfg.get_value("player", "name", "Player")).left(16)
+	var color := str(cfg.get_value("player", "color", "#FF6B9D"))
+	var avatar := int(cfg.get_value("player", "avatar", 0))
+	set_local_profile(nickname, color if Color.html_is_valid(color) else "#FF6B9D", maxi(0, avatar))
 
 
 func host_room(p_room_name: String = "", port: int = GAME_PORT) -> int:
@@ -193,8 +213,17 @@ func update_game_setting(key: String, value: Variant) -> void:
 	_broadcast_lobby_state()
 
 
+func can_start_game() -> bool:
+	if not is_host() or in_game or players.size() < 2 or not players.has(1):
+		return false
+	for player in players.values():
+		if not player.get("is_bot", false) and not player.get("ready", false):
+			return false
+	return true
+
+
 func request_start_game() -> void:
-	if not is_host() or in_game:
+	if not can_start_game():
 		return
 	in_game = true
 	_refresh_lan_broadcast()
@@ -359,7 +388,7 @@ func rpc_register_player(p_name: String, color_hex: String, avatar_id: int = 0) 
 
 @rpc("any_peer", "reliable")
 func rpc_toggle_ready() -> void:
-	if not is_host():
+	if not is_host() or in_game:
 		return
 	var sender_id := multiplayer.get_remote_sender_id()
 	if players.has(sender_id):

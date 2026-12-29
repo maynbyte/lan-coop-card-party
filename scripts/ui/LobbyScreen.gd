@@ -551,7 +551,7 @@ func _refresh_host_view(ordered: Array, pcount: int, rules: Dictionary, active_p
 		_rules_grid.remove_child(c)
 		c.queue_free()
 
-	_add_segment_rule_card("Match Timer", "Dying clock • Final 1m = 5s turns!", "match_timer", [180, 300, 600], ["3 min", "5 min", "10 min"])
+	_add_segment_rule_card("Match Timer", "Final minute shortens timed turns", "match_timer", [180, 300, 600], ["3 min", "5 min", "10 min"])
 	_add_segment_rule_card("Turn Shot Clock", "Auto-plays a card at 0s (5s <1m)", "turn_timer", [10, 15, 0], ["10s", "15s", "Off"])
 	_add_segment_rule_card("Starting Cards", "Initial cards dealt per player", "hand_size", [5, 7, 10], ["5", "7", "10"])
 	_add_segment_rule_card("Draw Stacking", "Chain +2/+4 draw penalties", "stacking", ["off", "same", "escalating"], ["Off", "Same", "Any+"])
@@ -563,11 +563,16 @@ func _refresh_host_view(ordered: Array, pcount: int, rules: Dictionary, active_p
 	_add_toggle_rule_card("UNO! Callout (+2)", "Catch uncalled 1-card players", "uno_penalty")
 	_add_toggle_rule_card("Team Co-Op (2v2)", "Team A vs Team B win together", "team_mode")
 
-	var enough := pcount >= 2
-	_host_deal_btn.disabled = not enough
-	_host_deal_btn.text = "DEAL UNO!  (%d PLAYERS)" % pcount if enough else "ADD A BOT OR FRIEND (NEED 2+)"
+	var can_deal := NetworkManager.can_start_game()
+	_host_deal_btn.disabled = not can_deal
+	if pcount < 2:
+		_host_deal_btn.text = "ADD A BOT OR FRIEND (NEED 2+)"
+	elif not can_deal:
+		_host_deal_btn.text = "WAITING FOR PLAYERS TO READY UP"
+	else:
+		_host_deal_btn.text = "DEAL UNO!  (%d PLAYERS)" % pcount
 	ThemeManager.style_accent_button(_host_deal_btn, ThemeManager.BTN_RED, Color("#FFE066"))
-	if enough:
+	if can_deal:
 		_host_deal_btn.add_theme_stylebox_override("normal", ThemeManager.make_button_box(ThemeManager.BTN_RED, ThemeManager.BTN_YELLOW, 16, 4, 5))
 
 

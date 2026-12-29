@@ -649,6 +649,10 @@ func _build_profile_modal() -> void:
 	AudioManager.set_button_cue(save_btn, "confirm")
 	save_btn.pressed.connect(func():
 		_apply_profile()
+		if NetworkManager.save_local_profile() != OK:
+			_status_label.text = "Could not save profile. Changes apply only to this session."
+		else:
+			_status_label.text = ""
 		_profile_modal.visible = false
 	)
 	form_v.add_child(save_btn)
