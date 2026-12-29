@@ -30,6 +30,7 @@ func _run_all() -> void:
 	_test_bot_levels()
 	_test_touch_controls_and_scrolling()
 	_test_hand_sorting_and_arrange()
+	_test_feedback_and_performance()
 	await get_tree().create_timer(0.15).timeout
 	# Let the audio thread release active streams before headless shutdown.
 	AudioManager.set_levels(0, 0)
@@ -1332,6 +1333,147 @@ func _test_hand_sorting_and_arrange() -> void:
 	mode.apply_state(mode.get_state_for_peer(1))
 	var after_swap := mode._cached_hand_cards.map(func(c: Dictionary) -> int: return int(c["uid"]))
 	_assert(after_swap == [8201, 8202], "Hand swap reconciles manual order cleanly to new UIDs")
+
+	PlayerSettings.reset_defaults()
+	shell.free()
+	NetworkManager.leave_room()
+
+
+func _test_feedback_and_performance() -> void:
+	print("-- Testing Feedback, 5-Entry History, Accessibility & Node Reuse --")
+	PlayerSettings.reset_defaults()
+	AudioManager.set_levels(80, 0)
+	AudioManager.last_voice_cue = ""
+
+	# 1) Accessibility & performance preferences (reduced motion, shake, 30/60 FPS, opt-in voice cues)
+	_assert(not PlayerSettings.voice_cues_enabled, "Voice cues default to off (opt-in)")
+	_assert(not AudioManager.play_voice_cue("uno_call") and AudioManager.last_voice_cue == "",
+		"Disabled voice cues never play audio")
+	PlayerSettings.set_pref("voice_cues_enabled", true)
+	_assert(AudioManager.play_voice_cue("uno_call") and AudioManager.last_voice_cue == "uno_call",
+		"Opt-in voice cues play cleared bundled clip when enabled")
+	PlayerSettings.set_pref("screen_shake", "off")
+	_assert(is_equal_approx(PlayerSettings.get_shake_scale(), 0.0), "Screen shake Off yields 0.0 scale")
+	PlayerSettings.set_pref("screen_shake", "low")
+	_assert(is_equal_approx(PlayerSettings.get_shake_scale(), 0.45), "Screen shake Low yields 0.45 scale")
+	PlayerSettings.set_pref("screen_shake", "normal")
+	_assert(is_equal_approx(PlayerSettings.get_shake_scale(), 1.0), "Screen shake Normal yields 1.0 scale")
+	PlayerSettings.set_pref("reduced_motion", true)
+	_assert(is_equal_approx(PlayerSettings.get_shake_scale(), 0.0), "Reduced Motion suppresses screen shake")
+	PlayerSettings.set_pref("fps_limit", 30)
+	_assert(Engine.max_fps == 30, "30 FPS cap applies directly to Engine.max_fps")
+	var tmp_cfg := "user://test_v15_perf_prefs.cfg"
+	PlayerSettings.save_settings(tmp_cfg)
+	PlayerSettings.fps_limit = 60
+	PlayerSettings.reduced_motion = false
+	PlayerSettings.screen_shake = "normal"
+	PlayerSettings.voice_cues_enabled = false
+	PlayerSettings.load_settings(tmp_cfg)
+	_assert(PlayerSettings.fps_limit == 30 and PlayerSettings.reduced_motion and PlayerSettings.voice_cues_enabled,
+		"FPS cap, Reduced Motion and Voice Cues persist across save/load")
+	PlayerSettings.reset_defaults()
+	_assert(Engine.max_fps == 60, "Resetting defaults restores 60 FPS cap")
+
+	# 2) Public 5-entry history with monotonic sequence IDs & private draws
+	var err := NetworkManager.host_room("Polish Test", 42494)
+	_assert(err == OK, "Host room starts for feedback and performance tests")
+	NetworkManager.add_bot("normal")
+	NetworkManager.add_bot("hard")
+	var shell: Control = load("res://scenes/GameShell.tscn").instantiate()
+	add_child(shell)
+	shell.load_mode("uno")
+	var mode: UnoMode = shell._active_mode as UnoMode
+
+	var hist_lbl_0: Label = mode._history_labels[0] as Label
+	mode._record_event("play_card", 1, {"color": "Red", "value": "3"})
+	mode._record_event("draw_card", 2, {"count": 1, "penalty": false, "secret_card": "Blue 9"})
+	mode._record_event("pass_turn", 2)
+	mode._record_event("play_card", 3, {"color": "Red", "value": "DRAW2"})
+	mode._record_event("draw_card", 1, {"count": 2, "penalty": true})
+	mode._record_event("call_uno", 2)
+	mode._record_event("catch_uno", 1, {"target_pid": 3, "target_name": "Bot 2"})
+
+	var st := mode.get_state_for_peer(1)
+	var hist: Array = st.get("event_history", [])
+	_assert(hist.size() == 5, "Public history keeps strictly the latest 5 actions")
+	var monotonic := true
+	for hi in range(1, hist.size()):
+		if int(hist[hi]["seq"]) <= int(hist[hi - 1]["seq"]):
+			monotonic = false
+			break
+	_assert(monotonic, "Public history sequence IDs are strictly monotonic")
+	var draw_private := true
+	for entry in hist:
+		var ed: Dictionary = entry
+		if str(ed.get("type", "")) == "draw_card":
+			if ed.has("color") or ed.has("value") or ed.has("secret_card") or ed.has("card") or ed.has("cards"):
+				draw_private = false
+			if str(ed.get("summary", "")).find("Blue 9") != -1:
+				draw_private = false
+	_assert(draw_private, "Draw entries in public history keep drawn cards private")
+
+	mode.apply_state(st)
+	_assert(mode._history_labels.size() == 5 and mode._history_labels[0] == hist_lbl_0 and hist_lbl_0.visible,
+		"History drawer reuses its 5 pre-allocated Label nodes cleanly")
+
+	# 3) No duplicate sound on timer refresh
+	var baseline_seq := mode._last_played_seq
+	var s1 := mode.get_state_for_peer(1)
+	mode.apply_state(s1)
+	var s2 := mode.get_state_for_peer(1)
+	s2["turn_time_left"] = float(s2.get("turn_time_left", 10.0)) - 0.5
+	var changes_on_refresh: Array = UnoMode.sound_changes(s1, s2, 1)
+	mode.apply_state(s2)
+	_assert(changes_on_refresh.is_empty() and mode._last_played_seq == baseline_seq,
+		"Timer refresh emits no duplicate sound cues and does not replay animations")
+
+	# 4) Animated stack banner distinguishes +2, +4, and +6+ penalties
+	mode._pending_draw = 2
+	mode.apply_state(mode.get_state_for_peer(1))
+	var sb2 := mode._stack_banner.get_theme_stylebox("panel") as StyleBoxFlat
+	var lbl2 := mode._stack_lbl.text
+	mode._pending_draw = 4
+	mode.apply_state(mode.get_state_for_peer(1))
+	var sb4 := mode._stack_banner.get_theme_stylebox("panel") as StyleBoxFlat
+	var lbl4 := mode._stack_lbl.text
+	mode._pending_draw = 6
+	mode.apply_state(mode.get_state_for_peer(1))
+	var sb6 := mode._stack_banner.get_theme_stylebox("panel") as StyleBoxFlat
+	var lbl6 := mode._stack_lbl.text
+	_assert(sb2 != null and sb4 != null and sb6 != null
+		and sb2.bg_color == ThemeManager.BTN_ORANGE and lbl2.find("+2") != -1
+		and sb4.bg_color == ThemeManager.BTN_RED and lbl4.find("+4") != -1
+		and sb6.bg_color == ThemeManager.BTN_PURPLE and lbl6.find("+6") != -1,
+		"Stack banner visually distinguishes +2 (orange), +4 (red), and +6+ (purple) penalties")
+	mode._pending_draw = 0
+
+	# 5) Stable UI node reuse across opponent card updates & timer ticks
+	var opp_pid := int(mode.ordered_player_ids[1])
+	mode.apply_state(mode.get_state_for_peer(1))
+	var opp_widget_before: Dictionary = mode._opponent_seat_widgets.get(opp_pid, {})
+	var opp_root_before: Node = opp_widget_before.get("root", null)
+	var opp_av_before: Node = opp_widget_before.get("avatar", null)
+	var hand_card_before: Node = mode._hand_fan_stage.get_child(0)
+	if (mode._hands[opp_pid] as Array).size() > 2:
+		(mode._hands[opp_pid] as Array).pop_back()
+	mode.apply_state(mode.get_state_for_peer(1))
+	var opp_widget_after: Dictionary = mode._opponent_seat_widgets.get(opp_pid, {})
+	_assert(opp_root_before != null and opp_widget_after.get("root", null) == opp_root_before
+		and opp_widget_after.get("avatar", null) == opp_av_before
+		and mode._hand_fan_stage.get_child(0) == hand_card_before,
+		"Opponent seat nodes, avatars, and local hand cards are reused without rebuild churn")
+
+	# 6) Gentle win celebration fires once on game_over and reuses result banner
+	var fx_before_win := mode._fx_layer.get_child_count()
+	mode._game_over = true
+	mode._winner_pid = 1
+	mode.apply_state(mode.get_state_for_peer(1))
+	var result_child_before: Node = mode._result_mount.get_child(0) if mode._result_mount.get_child_count() > 0 else null
+	var fx_after_win := mode._fx_layer.get_child_count()
+	mode.apply_state(mode.get_state_for_peer(1))
+	var result_child_after: Node = mode._result_mount.get_child(0) if mode._result_mount.get_child_count() > 0 else null
+	_assert(result_child_before != null and result_child_before == result_child_after and fx_after_win > fx_before_win,
+		"Gentle win celebration spawns on victory transition and reuses result overlay on refresh")
 
 	PlayerSettings.reset_defaults()
 	shell.free()

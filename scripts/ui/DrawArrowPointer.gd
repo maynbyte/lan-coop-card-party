@@ -15,6 +15,11 @@ func _init() -> void:
 
 func _process(delta: float) -> void:
 	if visible:
+		if PlayerSettings != null and PlayerSettings.reduced_motion:
+			if not is_zero_approx(_anim_t):
+				_anim_t = 0.0
+				queue_redraw()
+			return
 		_anim_t += delta * (6.8 if urgent else 3.4)
 		queue_redraw()
 
@@ -23,7 +28,7 @@ func _draw() -> void:
 	if not visible:
 		return
 	var c := size * 0.5
-	var amp := 9.0 if urgent else 4.0
+	var amp := 0.0 if (PlayerSettings != null and PlayerSettings.reduced_motion) else (9.0 if urgent else 4.0)
 	var sc := 1.12 if urgent else 0.92
 	var center := c + Vector2(0.0, sin(_anim_t) * amp)
 

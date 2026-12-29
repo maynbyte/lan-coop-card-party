@@ -24,6 +24,11 @@ func boost_reverse() -> void:
 
 
 func _process(delta: float) -> void:
+	if PlayerSettings != null and PlayerSettings.reduced_motion:
+		if _reverse_boost > 0.0:
+			_reverse_boost = maxf(0.0, _reverse_boost - delta * 3.0)
+			queue_redraw()
+		return
 	var speed := 0.72 + _reverse_boost * 4.5
 	_rot += delta * speed * float(direction)
 	if _reverse_boost > 0.0:

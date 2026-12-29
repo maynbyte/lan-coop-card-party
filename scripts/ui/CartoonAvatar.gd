@@ -78,7 +78,8 @@ func trigger_skip_flash() -> void:
 
 func _process(delta: float) -> void:
 	var needs_draw := false
-	if is_active_turn or is_selected or is_danger_alert:
+	var calm := PlayerSettings != null and PlayerSettings.reduced_motion
+	if not calm and (is_active_turn or is_selected or is_danger_alert):
 		_pulse += delta * (7.5 if is_danger_alert else 4.5)
 		needs_draw = true
 	if skip_flash > 0.0:

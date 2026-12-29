@@ -165,6 +165,31 @@ var _arrange_mode: bool = false
 var _arrange_btn: Button
 
 
+const MAX_PUBLIC_HISTORY := 5
+
+var _event_history: Array = [] # Latest 5 public actions with sequence IDs (draws remain private)
+var _history_toggle_btn: Button
+var _history_drawer: PanelContainer
+var _history_labels: Array = [] # 5 pre-allocated reusable Label nodes
+
+# Stable UI Node Reuse & Dirty-Check Caches
+var _opponent_seat_order: Array = []
+var _opponent_seat_widgets: Dictionary = {} # pid -> reusable seat dictionary
+var _last_dir_rendered: int = 0
+var _last_color_rendered: String = ""
+var _last_recent_discard: Array = []
+var _last_draw_deck_key: String = ""
+var _last_local_avatar_key: String = ""
+var _last_arrange_btn_state: int = -1
+var _last_pending_draw: int = 0
+var _last_history_key: String = ""
+var _last_clock_sec: int = -1
+var _last_clock_final: bool = false
+var _last_timer_sec: int = -1
+var _last_timer_urgent: bool = false
+var _last_timer_final: bool = false
+
+
 func _process(delta: float) -> void:
 	super._process(delta)
 	if _match_clock_panel != null and _match_clock_panel.visible and _match_clock_lbl != null and not bool(latest_state.get("game_over", false)):
@@ -177,17 +202,22 @@ func _update_match_clock_label(time_left: float, final_minute: bool) -> void:
 	if _match_clock_lbl == null or _match_clock_panel == null:
 		return
 	var secs := maxi(0, int(ceil(time_left)))
+	if secs == _last_clock_sec and final_minute == _last_clock_final:
+		return
+	var style_changed := (_last_clock_sec == -1) or (final_minute != _last_clock_final)
+	_last_clock_sec = secs
+	_last_clock_final = final_minute
 	_match_clock_lbl.text = ("🔥 %02d:%02d" % [secs / 60, secs % 60]) if final_minute else ("⏱ %02d:%02d" % [secs / 60, secs % 60])
-	var clk_sb: StyleBoxFlat
-	if final_minute:
-		clk_sb = ThemeManager.make_button_box(ThemeManager.BTN_RED, ThemeManager.BTN_YELLOW, 16, 3, 4)
+	if style_changed:
+		var clk_sb: StyleBoxFlat
+		if final_minute:
+			clk_sb = ThemeManager.make_button_box(ThemeManager.BTN_RED, ThemeManager.BTN_YELLOW, 16, 3, 4)
+		else:
+			clk_sb = ThemeManager.make_panel_box(Color(0.08, 0.22, 0.42, 0.56), Color(1, 1, 1, 0.65), 16, 2, 4)
 		ThemeManager.style_comic_label(_match_clock_lbl, 14, Color("#FFE066"), 4)
-	else:
-		clk_sb = ThemeManager.make_panel_box(Color(0.08, 0.22, 0.42, 0.56), Color(1, 1, 1, 0.65), 16, 2, 4)
-		ThemeManager.style_comic_label(_match_clock_lbl, 14, Color("#FFE066"), 4)
-	clk_sb.content_margin_left = 10
-	clk_sb.content_margin_right = 12
-	_match_clock_panel.add_theme_stylebox_override("panel", clk_sb)
+		clk_sb.content_margin_left = 10
+		clk_sb.content_margin_right = 12
+		_match_clock_panel.add_theme_stylebox_override("panel", clk_sb)
 
 
 func _exit_tree() -> void:
@@ -257,6 +287,56 @@ func _build_ui() -> void:
 	ThemeManager.style_comic_label(_timer_lbl, 13, Color.WHITE, 4)
 	_timer_badge.add_child(_timer_lbl)
 	_top_right_hud.add_child(_timer_badge)
+
+	_history_toggle_btn = Button.new()
+	_history_toggle_btn.text = "📜"
+	_history_toggle_btn.tooltip_text = "Recent 5 public actions"
+	_history_toggle_btn.custom_minimum_size = Vector2(36, 32)
+	_history_toggle_btn.add_theme_font_size_override("font_size", 14)
+	ThemeManager.style_accent_button(_history_toggle_btn, ThemeManager.BTN_BLUE, Color.WHITE)
+	AudioManager.set_button_cue(_history_toggle_btn, "tab")
+	_history_toggle_btn.pressed.connect(func():
+		if _history_drawer != null:
+			_history_drawer.visible = not _history_drawer.visible
+	)
+	_top_right_hud.add_child(_history_toggle_btn)
+
+	# 5-Entry Public Action History Drawer (5 pre-allocated reusable Label nodes)
+	_history_drawer = PanelContainer.new()
+	_history_drawer.visible = false
+	_history_drawer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_history_drawer.anchor_left = 0.0
+	_history_drawer.anchor_right = 0.0
+	_history_drawer.anchor_top = 0.0
+	_history_drawer.anchor_bottom = 0.0
+	_history_drawer.offset_left = 14
+	_history_drawer.offset_right = 276
+	_history_drawer.offset_top = 50
+	_history_drawer.offset_bottom = 176
+	_history_drawer.z_index = 62
+	var hd_sb := ThemeManager.make_panel_box(Color(0.06, 0.13, 0.24, 0.88), ThemeManager.BTN_YELLOW, 14, 2, 8)
+	_history_drawer.add_theme_stylebox_override("panel", hd_sb)
+	add_child(_history_drawer)
+
+	var hd_col := VBoxContainer.new()
+	hd_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hd_col.add_theme_constant_override("separation", 2)
+	_history_drawer.add_child(hd_col)
+
+	var hd_title := Label.new()
+	hd_title.text = "RECENT ACTIONS (5)"
+	ThemeManager.style_comic_label(hd_title, 11, Color("#FFE066"), 2)
+	hd_col.add_child(hd_title)
+
+	_history_labels.clear()
+	for _hi in range(MAX_PUBLIC_HISTORY):
+		var hlbl := Label.new()
+		hlbl.visible = false
+		hlbl.clip_text = true
+		hlbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		ThemeManager.style_comic_label(hlbl, 11, Color.WHITE, 2)
+		hd_col.add_child(hlbl)
+		_history_labels.append(hlbl)
 
 	# --- ISLAND RIM OPPONENTS ---
 	# Top Opponent on upper island edge
@@ -781,6 +861,7 @@ func _build_ui() -> void:
 func on_player_left(peer_id: int) -> void:
 	if not is_host_mode or not ordered_player_ids.has(peer_id):
 		return
+	var left_name_for_log := get_player_name(peer_id)
 	# Choose the successor in the original seating order, including reversed play.
 	# A departing player's pending penalty is cancelled, never passed to a bystander.
 	var leaving_turn := _current_pid() == peer_id
@@ -798,6 +879,7 @@ func on_player_left(peer_id: int) -> void:
 	_uno_safe.erase(peer_id)
 	_teams.erase(peer_id)
 	if not _game_over:
+		_record_event("player_left", peer_id, {"left_name": left_name_for_log})
 		_check_last_side_standing()
 		if not _game_over and leaving_turn:
 			_log_line = "%s goes next." % get_player_name(_current_pid())
@@ -808,6 +890,7 @@ func host_start_game() -> void:
 	_winner_pid = 0
 	_winner_team = ""
 	_last_event = {}
+	_event_history.clear()
 	_mark_sound("shuffle")
 	_rules = NetworkManager.game_settings.duplicate(true)
 	if _rules.is_empty():
@@ -1281,14 +1364,75 @@ func _bot_pick_swap_target(pid: int) -> int:
 	return best_pid
 
 
+func _format_public_event_summary(ev_type: String, actor_name: String, ev: Dictionary) -> String:
+	match ev_type:
+		"play_card":
+			var val := str(ev.get("value", ""))
+			var col := str(ev.get("color", ""))
+			if bool(ev.get("jump_in", false)):
+				return "⚡ %s jumped in: %s %s" % [actor_name, col, val]
+			if val == "DISCARD_ALL":
+				return "✦ %s dumped %s" % [actor_name, col]
+			return "%s played %s %s" % [actor_name, col, val]
+		"draw_card":
+			var cnt := int(ev.get("count", 0))
+			if bool(ev.get("penalty", false)):
+				return "💥 %s took +%d penalty" % [actor_name, cnt]
+			return "%s drew %d" % [actor_name, cnt]
+		"pass_turn":
+			return "%s passed" % actor_name
+		"call_uno":
+			return "🔥 %s shouted UNO!" % actor_name
+		"catch_uno":
+			return "🚨 %s caught %s (+2)" % [actor_name, str(ev.get("target_name", "Player"))]
+		"mercy_ko":
+			return "☠ %s KO'd (Mercy %d)" % [actor_name, int(ev.get("limit", 25))]
+		"final_minute":
+			return str(ev.get("message", "🔥 FINAL MINUTE!"))
+		"player_left":
+			return "%s left the table" % str(ev.get("left_name", actor_name))
+		_:
+			return "%s: %s" % [actor_name, ev_type]
+
+
 func _record_event(ev_type: String, actor_pid: int, extra: Dictionary = {}) -> void:
 	_event_seq += 1
 	var ev := extra.duplicate(true)
+	var actor_name := str(ev.get("left_name", get_player_name(actor_pid)))
 	ev["seq"] = _event_seq
+	ev["round_id"] = _round_id
+	ev["turn_id"] = _turn_id
 	ev["type"] = ev_type
 	ev["actor_pid"] = actor_pid
-	ev["actor_name"] = get_player_name(actor_pid)
+	ev["actor_name"] = actor_name
+	ev["summary"] = _format_public_event_summary(ev_type, actor_name, ev)
 	_last_event = ev
+
+	# Strictly public 5-entry history (draws expose count & penalty only, never card faces).
+	var hist := {
+		"seq": _event_seq,
+		"round_id": _round_id,
+		"turn_id": _turn_id,
+		"type": ev_type,
+		"actor_pid": actor_pid,
+		"actor_name": actor_name,
+		"summary": str(ev["summary"]),
+	}
+	if ev_type == "play_card":
+		hist["color"] = str(ev.get("color", _active_color))
+		hist["value"] = str(ev.get("value", ""))
+		hist["jump_in"] = bool(ev.get("jump_in", false))
+	elif ev_type == "draw_card":
+		hist["count"] = int(ev.get("count", 0))
+		hist["penalty"] = bool(ev.get("penalty", false))
+	elif ev_type == "catch_uno":
+		hist["target_pid"] = int(ev.get("target_pid", 0))
+		hist["target_name"] = str(ev.get("target_name", ""))
+	elif ev_type == "mercy_ko":
+		hist["limit"] = int(ev.get("limit", 25))
+	_event_history.append(hist)
+	while _event_history.size() > MAX_PUBLIC_HISTORY:
+		_event_history.pop_front()
 
 	# Strictly public play log for UnoBotPolicy (never includes hidden drawn cards).
 	var pub := {
@@ -1536,6 +1680,7 @@ func handle_action(sender_id: int, action: Dictionary) -> void:
 				return
 			_mark_sound("pass")
 			_log_line = "%s kept their card and passed." % pname
+			_record_event("pass_turn", sender_id)
 			_advance_turn(1)
 			sync_all_peers()
 
@@ -1673,6 +1818,7 @@ func _check_mercy_elimination(pid: int) -> bool:
 	_eliminated[pid] = true
 	_return_hand_to_deck(pid)
 	_log_line = "☠ NO MERCY! %s hit %d cards and is ELIMINATED!" % [get_player_name(pid), limit]
+	_record_event("mercy_ko", pid, {"limit": limit})
 	NetworkManager.broadcast_toast("%s eliminated (Mercy Rule)!" % get_player_name(pid), "#9C27B0")
 	if not _check_last_side_standing() and pid == _current_pid():
 		_advance_turn()
@@ -1834,6 +1980,7 @@ func get_state_for_peer(peer_id: int) -> Dictionary:
 		"catchable": catchable,
 		"log_line": _log_line,
 		"last_event": _last_event.duplicate(true),
+		"event_history": _event_history.duplicate(true),
 		"game_over": _game_over,
 		"sound_id": _sound_id,
 		"sounds": _sounds.duplicate(),
@@ -1910,8 +2057,9 @@ func apply_state(state: Dictionary) -> void:
 	var show_arrow := needs_draw and (PlayerSettings.draw_hint_arrow if PlayerSettings != null else true)
 
 	# Table center glow & animated turn-direction arrows
-	_table_bg.set_accent_tint(active_color_obj)
-	_center_fx.configure(dir, active_color_obj)
+	if active_col != _last_color_rendered or dir != _last_dir_rendered:
+		_table_bg.set_accent_tint(active_color_obj)
+		_center_fx.configure(dir, active_color_obj)
 
 	# Emote button visibility from PlayerSettings
 	var emotes_on := PlayerSettings.emotes_enabled if PlayerSettings != null else true
@@ -1928,11 +2076,13 @@ func apply_state(state: Dictionary) -> void:
 	else:
 		_client_match_time_left = 0.0
 
-	_dir_lbl.text = "↻ CW" if dir == 1 else "↺ CCW"
-	_dir_badge.add_theme_stylebox_override("panel", ThemeManager.make_button_box(
-		ThemeManager.BTN_BLUE if dir == 1 else ThemeManager.BTN_PURPLE,
-		ThemeManager.INK_DARK, 14, 3, 4
-	))
+	if dir != _last_dir_rendered:
+		_last_dir_rendered = dir
+		_dir_lbl.text = "↻ CW" if dir == 1 else "↺ CCW"
+		_dir_badge.add_theme_stylebox_override("panel", ThemeManager.make_button_box(
+			ThemeManager.BTN_BLUE if dir == 1 else ThemeManager.BTN_PURPLE,
+			ThemeManager.INK_DARK, 14, 3, 4
+		))
 
 	var turn_cfg := int(rules.get("turn_timer", 10))
 	var turn_limit := int(state.get("turn_time_limit", turn_cfg))
@@ -1942,22 +2092,29 @@ func apply_state(state: Dictionary) -> void:
 	if turn_cfg > 0 and turn_limit > 0 and not game_over:
 		_timer_badge.visible = true
 		var secs := maxi(0, int(ceil(turn_left)))
-		_timer_lbl.text = ("⚡ %ds" % secs) if final_minute else ("⏱ %ds" % secs)
 		turn_urgent = (secs <= 3 or final_minute)
-		var t_bg := ThemeManager.BTN_RED if turn_urgent else ThemeManager.BTN_YELLOW
-		_timer_badge.add_theme_stylebox_override("panel", ThemeManager.make_button_box(t_bg, ThemeManager.INK_DARK, 16, 3, 4))
+		if secs != _last_timer_sec or final_minute != _last_timer_final:
+			_last_timer_sec = secs
+			_last_timer_final = final_minute
+			_timer_lbl.text = ("⚡ %ds" % secs) if final_minute else ("⏱ %ds" % secs)
+		if turn_urgent != _last_timer_urgent or not _timer_badge.has_theme_stylebox_override("panel"):
+			_last_timer_urgent = turn_urgent
+			var t_bg := ThemeManager.BTN_RED if turn_urgent else ThemeManager.BTN_YELLOW
+			_timer_badge.add_theme_stylebox_override("panel", ThemeManager.make_button_box(t_bg, ThemeManager.INK_DARK, 16, 3, 4))
 		turn_ratio = clampf(turn_left / float(turn_limit), 0.0, 1.0)
 	else:
 		_timer_badge.visible = false
 
-	# Active Color Glossy Orb
-	var orb_sb := ThemeManager.make_button_box(active_color_obj, ThemeManager.INK_DARK, 30, 4, 4)
-	orb_sb.content_margin_left = 3
-	orb_sb.content_margin_right = 3
-	orb_sb.content_margin_top = 3
-	orb_sb.content_margin_bottom = 5
-	_color_orb.add_theme_stylebox_override("panel", orb_sb)
-	_color_lbl.text = active_col.to_upper()
+	# Active Color Glossy Orb (dirty-checked to avoid per-tick StyleBox churn)
+	if active_col != _last_color_rendered:
+		_last_color_rendered = active_col
+		var orb_sb := ThemeManager.make_button_box(active_color_obj, ThemeManager.INK_DARK, 30, 4, 4)
+		orb_sb.content_margin_left = 3
+		orb_sb.content_margin_right = 3
+		orb_sb.content_margin_top = 3
+		orb_sb.content_margin_bottom = 5
+		_color_orb.add_theme_stylebox_override("panel", orb_sb)
+		_color_lbl.text = active_col.to_upper()
 
 	# Build catchable lookup map
 	var catchable_list: Array = state.get("catchable", [])
@@ -1982,22 +2139,14 @@ func apply_state(state: Dictionary) -> void:
 		opponents = players_arr.duplicate()
 
 	if players_changed or catches_changed:
-		_seat_side_by_pid.clear()
-		_seat_side_by_pid[local_peer_id] = "bottom"
 		_render_opponent_seats(opponents, catchable_map)
 	if catches_changed or result_changed:
 		_render_catch_slam_buttons(catchable_list, game_over)
 
-	# Stack Banner
-	_stack_banner.visible = pending_draw > 0 and not game_over
-	if _stack_banner.visible:
-		var stk_mode := str(rules.get("stacking", "off"))
-		_stack_lbl.text = "🔥 DRAW STACK +%d! %s" % [
-			pending_draw,
-			"Stack a draw card or tap DRAW!" if stk_mode != "off" else "Tap DRAW to take %d!" % pending_draw
-		]
+	# Animated Stack Banner with distinct penalty-size styling
+	_update_stack_banner(pending_draw, game_over, rules)
 
-	# Lower-Left Draw Deck + Pointing Arrow UX Helper
+	# Lower-Left Draw Deck + Pointing Arrow UX Helper (dirty-checked)
 	_draw_arrow.visible = show_arrow
 	_draw_hint_panel.visible = show_arrow
 	if show_arrow:
@@ -2007,80 +2156,98 @@ func apply_state(state: Dictionary) -> void:
 			else "NO MATCHING CARDS — TAP DECK TO DRAW!"
 		)
 
-	_draw_card_view.configure({
-		"card_back": true,
-		"deck_stack": true,
-		"urgent_draw": show_arrow,
-		"deck_count_text": str(int(state.get("deck_count", 0))),
-		"playable": can_draw,
-		"min_size": Vector2(62, 86),
-	})
-	_draw_pill_btn.disabled = not can_draw
-	if pending_draw > 0 and can_draw:
-		_draw_pill_btn.text = "TAKE +%d!" % pending_draw
-		ThemeManager.style_accent_button(_draw_pill_btn, ThemeManager.BTN_RED, Color.WHITE)
-	elif needs_draw:
-		_draw_pill_btn.text = "TAP DRAW!"
-		ThemeManager.style_accent_button(_draw_pill_btn, ThemeManager.BTN_GREEN, Color.WHITE)
-	elif can_draw:
-		_draw_pill_btn.text = "DRAW"
-		ThemeManager.style_accent_button(_draw_pill_btn, ThemeManager.BTN_GREEN, Color.WHITE)
-	else:
-		_draw_pill_btn.text = "DRAW"
-		ThemeManager.style_accent_button(_draw_pill_btn, ThemeManager.TABLE_WOOD_LIGHT, Color.WHITE)
+	var deck_cnt := int(state.get("deck_count", 0))
+	var draw_key := "%d|%s|%s|%s|%d" % [deck_cnt, can_draw, needs_draw, show_arrow, pending_draw]
+	if draw_key != _last_draw_deck_key:
+		_last_draw_deck_key = draw_key
+		_draw_card_view.configure({
+			"card_back": true,
+			"deck_stack": true,
+			"urgent_draw": show_arrow,
+			"deck_count_text": str(deck_cnt),
+			"playable": can_draw,
+			"min_size": Vector2(62, 86),
+		})
+		_draw_pill_btn.disabled = not can_draw
+		if pending_draw > 0 and can_draw:
+			_draw_pill_btn.text = "TAKE +%d!" % pending_draw
+			ThemeManager.style_accent_button(_draw_pill_btn, ThemeManager.BTN_RED, Color.WHITE)
+		elif needs_draw:
+			_draw_pill_btn.text = "TAP DRAW!"
+			ThemeManager.style_accent_button(_draw_pill_btn, ThemeManager.BTN_GREEN, Color.WHITE)
+		elif can_draw:
+			_draw_pill_btn.text = "DRAW"
+			ThemeManager.style_accent_button(_draw_pill_btn, ThemeManager.BTN_GREEN, Color.WHITE)
+		else:
+			_draw_pill_btn.text = "DRAW"
+			ThemeManager.style_accent_button(_draw_pill_btn, ThemeManager.TABLE_WOOD_LIGHT, Color.WHITE)
 
-	# Center Recent Thrown Cards Stack (last 3 thrown cards fanned cleanly!)
+	# Center Recent Thrown Cards Stack (only reconfigure when discard or active color changes)
 	var recent: Array = state.get("recent_discard", [])
 	if recent.is_empty():
 		recent = [state.get("top_card", {"color": "Red", "value": "0"})]
-	var rc_count := recent.size()
+	var discard_sig := recent + [{"active_col": active_col}]
+	if discard_sig != _last_recent_discard:
+		_last_recent_discard = discard_sig.duplicate(true)
+		var rc_count := recent.size()
 
-	_discard_prev_2.visible = rc_count >= 3
-	if rc_count >= 3:
-		var c2: Dictionary = recent[rc_count - 3].duplicate(true)
-		c2["playable"] = false
-		c2["table_card"] = true
-		c2["min_size"] = Vector2(88, 124)
-		_discard_prev_2.configure(c2)
+		_discard_prev_2.visible = rc_count >= 3
+		if rc_count >= 3:
+			var c2: Dictionary = recent[rc_count - 3].duplicate(true)
+			c2["playable"] = false
+			c2["table_card"] = true
+			c2["min_size"] = Vector2(88, 124)
+			_discard_prev_2.configure(c2)
 
-	_discard_prev_1.visible = rc_count >= 2
-	if rc_count >= 2:
-		var c1: Dictionary = recent[rc_count - 2].duplicate(true)
-		c1["playable"] = false
-		c1["table_card"] = true
-		c1["min_size"] = Vector2(88, 124)
-		_discard_prev_1.configure(c1)
+		_discard_prev_1.visible = rc_count >= 2
+		if rc_count >= 2:
+			var c1: Dictionary = recent[rc_count - 2].duplicate(true)
+			c1["playable"] = false
+			c1["table_card"] = true
+			c1["min_size"] = Vector2(88, 124)
+			_discard_prev_1.configure(c1)
 
-	var top: Dictionary = recent[rc_count - 1].duplicate(true)
-	top["display_color"] = active_col if str(top["color"]) == "Wild" else str(top["color"])
-	top["playable"] = false
-	top["table_card"] = true
-	top["min_size"] = Vector2(88, 124)
-	_discard_card_view.configure(top)
+		var top: Dictionary = recent[rc_count - 1].duplicate(true)
+		top["display_color"] = active_col if str(top["color"]) == "Wild" else str(top["color"])
+		top["playable"] = false
+		top["table_card"] = true
+		top["min_size"] = Vector2(88, 124)
+		_discard_card_view.configure(top)
 
 	_log_label.text = str(state.get("log_line", ""))
 	_log_panel.visible = not show_arrow
 	_pass_btn.visible = is_my_turn and bool(state.get("drew_this_turn", false)) and (not game_over)
 
-	# Bottom Local Player Banner & Always-Clickable Turn UNO! Starburst Button
+	# 5-Entry Reusable Public History Drawer
+	_update_history_drawer(state.get("event_history", []))
+
+	# Bottom Local Player Banner & Always-Clickable Turn UNO! Starburst Button (dirty-checked)
 	var my_name := str(local_player.get("name", get_player_name(local_peer_id)))
 	var my_col := str(local_player.get("color", "#FF6B9D"))
 	var my_avatar_id := int(local_player.get("avatar_id", NetworkManager.local_avatar_id))
 	var my_team := str(local_player.get("team", ""))
 	var team_suffix := (" [TEAM %s]" % my_team) if not my_team.is_empty() else ""
-
-	_local_avatar.configure({
-		"name": my_name,
-		"color": my_col,
-		"avatar_id": my_avatar_id,
-		"is_host": bool(local_player.get("is_host", local_peer_id == 1)),
-		"is_turn": is_my_turn,
-		"eliminated": bool(local_player.get("eliminated", false)),
-		"square_tile": true,
-		"diameter": 78.0,
-		"turn_time_ratio": turn_ratio if is_my_turn else -1.0,
-		"turn_urgent": turn_urgent if is_my_turn else false,
-	})
+	var my_elim := bool(local_player.get("eliminated", false))
+	var my_host := bool(local_player.get("is_host", local_peer_id == 1))
+	var local_av_key := "%s|%s|%d|%s|%s|%s|%d" % [my_name, my_col, my_avatar_id, my_host, is_my_turn, my_elim, my_hand.size()]
+	if local_av_key != _last_local_avatar_key:
+		_last_local_avatar_key = local_av_key
+		_local_avatar.configure({
+			"name": my_name,
+			"color": my_col,
+			"avatar_id": my_avatar_id,
+			"is_host": my_host,
+			"is_turn": is_my_turn,
+			"eliminated": my_elim,
+			"square_tile": true,
+			"diameter": 78.0,
+		})
+		if is_my_turn:
+			_local_name_lbl.text = "%s%s" % [my_name, team_suffix]
+			ThemeManager.style_comic_label(_local_name_lbl, 15, Color("#FFE066"), 5)
+		else:
+			_local_name_lbl.text = "%s%s (%d)" % [my_name, team_suffix, my_hand.size()]
+			ThemeManager.style_comic_label(_local_name_lbl, 14, Color.WHITE, 5)
 	_avatar_by_pid[local_peer_id] = _local_avatar
 	var cur_turn_pid := int(state.get("current_pid", 0))
 	for av_pid in _avatar_by_pid:
@@ -2090,29 +2257,28 @@ func apply_state(state: Dictionary) -> void:
 				av_node.set_turn_countdown(turn_ratio, turn_urgent)
 			else:
 				av_node.set_turn_countdown(-1.0, false)
-	_local_banner.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
-	if is_my_turn:
-		_local_name_lbl.text = "%s%s" % [my_name, team_suffix]
-		ThemeManager.style_comic_label(_local_name_lbl, 15, Color("#FFE066"), 5)
-	else:
-		_local_name_lbl.text = "%s%s (%d)" % [my_name, team_suffix, my_hand.size()]
-		ThemeManager.style_comic_label(_local_name_lbl, 14, Color.WHITE, 5)
 
 	_uno_starburst_btn.set_active(bool(state.get("can_call_uno", false)))
 
 	# Close expired Wild/Swap selections, previews, or drags safely when state shifts
 	_validate_open_selections(state)
 
-	# Winner Celebration Overlay
-	clear_children(_result_mount)
+	# Winner Celebration Overlay (only rebuild when game_over transitions!)
 	_result_backdrop.visible = game_over
-	if game_over:
-		_result_mount.add_child(make_result_banner(
-			bool(state.get("won", false)),
-			str(state.get("winner_title", "UNO! WINNER")),
-			str(state.get("winner_subtitle", "")),
-			func(): send_action({"type": "restart"})
-		))
+	if result_changed or (game_over and _result_mount.get_child_count() == 0):
+		clear_children(_result_mount)
+		if game_over:
+			var won_now := bool(state.get("won", false))
+			_result_mount.add_child(make_result_banner(
+				won_now,
+				str(state.get("winner_title", "UNO! WINNER")),
+				str(state.get("winner_subtitle", "")),
+				func(): send_action({"type": "restart"})
+			))
+			if result_changed:
+				_play_win_celebration(won_now)
+				if won_now and AudioManager != null:
+					AudioManager.play_voice_cue("win")
 
 	if game_over and _arrange_mode:
 		_arrange_mode = false
@@ -2136,6 +2302,99 @@ func apply_state(state: Dictionary) -> void:
 		_play_event_animation(ev)
 
 
+func _update_history_drawer(history: Array) -> void:
+	if _history_labels.is_empty():
+		return
+	var last_seq := int(history[history.size() - 1].get("seq", 0)) if not history.is_empty() else 0
+	var key := "%d:%d" % [history.size(), last_seq]
+	if key == _last_history_key:
+		return
+	_last_history_key = key
+	var count := mini(history.size(), _history_labels.size())
+	var start := history.size() - count
+	for i in range(_history_labels.size()):
+		var lbl := _history_labels[i] as Label
+		if i < count:
+			var item: Dictionary = history[start + i]
+			lbl.text = "#%d %s" % [int(item.get("seq", i + 1)), str(item.get("summary", ""))]
+			lbl.visible = true
+		else:
+			lbl.text = ""
+			lbl.visible = false
+
+
+func _update_stack_banner(pending_draw: int, game_over: bool, rules: Dictionary) -> void:
+	var visible_now := pending_draw > 0 and not game_over
+	_stack_banner.visible = visible_now
+	if not visible_now:
+		_last_pending_draw = 0
+		return
+	if pending_draw != _last_pending_draw:
+		var increased := pending_draw > _last_pending_draw
+		_last_pending_draw = pending_draw
+		var stk_mode := str(rules.get("stacking", "off"))
+		var banner_bg := ThemeManager.BTN_ORANGE
+		var prefix := "💥 DRAW STACK +%d!" % pending_draw
+		if pending_draw >= 6:
+			banner_bg = ThemeManager.BTN_PURPLE
+			prefix = "☠ MASSIVE STACK +%d!!" % pending_draw
+		elif pending_draw >= 4:
+			banner_bg = ThemeManager.BTN_RED
+			prefix = "🔥 HEAVY STACK +%d!" % pending_draw
+		_stack_banner.add_theme_stylebox_override("panel", ThemeManager.make_button_box(banner_bg, ThemeManager.BTN_YELLOW, 14, 3, 3))
+		_stack_lbl.text = "%s %s" % [
+			prefix,
+			"Stack or tap DRAW!" if stk_mode != "off" else "Tap DRAW to take %d!" % pending_draw
+		]
+		if increased and is_inside_tree() and not _is_reduced_motion():
+			_stack_banner.pivot_offset = _stack_banner.size * 0.5
+			var tw := _stack_banner.create_tween()
+			var peak := 1.24 if pending_draw >= 6 else (1.16 if pending_draw >= 4 else 1.10)
+			tw.tween_property(_stack_banner, "scale", Vector2(peak, peak), 0.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+			tw.tween_property(_stack_banner, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_SINE)
+
+
+func _is_reduced_motion() -> bool:
+	return PlayerSettings != null and PlayerSettings.reduced_motion
+
+
+func _play_win_celebration(won: bool) -> void:
+	if not is_inside_tree() or _fx_layer == null:
+		return
+	var sz := size if (size.x >= 100.0 and size.y >= 100.0) else Vector2(1024.0, 576.0)
+	if _is_reduced_motion():
+		var halo := Panel.new()
+		halo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(1.0, 0.88, 0.30, 0.14) if won else Color(0.25, 0.45, 0.85, 0.12)
+		sb.set_corner_radius_all(0)
+		halo.add_theme_stylebox_override("panel", sb)
+		halo.size = sz
+		_fx_layer.add_child(halo)
+		var tw := halo.create_tween()
+		tw.tween_property(halo, "modulate:a", 0.0, 0.65).set_trans(Tween.TRANS_SINE)
+		tw.tween_callback(halo.queue_free)
+		return
+	var palette := [Color("#FFD43B"), Color("#36C94E"), Color("#2398F2"), Color("#FF6B9D"), Color("#FF941A")] if won else [Color("#4DABF7"), Color("#A5D8FF"), Color("#FFD43B")]
+	var pieces := 16 if won else 8
+	for i in range(pieces):
+		var dot := ColorRect.new()
+		dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		dot.color = palette[i % palette.size()]
+		dot.size = Vector2(10, 10)
+		dot.pivot_offset = Vector2(5, 5)
+		var start_x := sz.x * (0.14 + 0.72 * (float(i) / float(maxi(1, pieces - 1))))
+		dot.position = Vector2(start_x, -16.0 - float((i % 4) * 18))
+		_fx_layer.add_child(dot)
+		var tw := dot.create_tween()
+		tw.tween_interval(0.05 * float(i % 5))
+		tw.set_parallel(true)
+		tw.tween_property(dot, "position:y", sz.y * 0.72 + float((i % 3) * 35), 1.15).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		tw.tween_property(dot, "rotation_degrees", 240.0 if (i % 2) == 0 else -240.0, 1.15)
+		tw.tween_property(dot, "modulate:a", 0.0, 1.15).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		tw.chain().tween_callback(dot.queue_free)
+
+
 func _render_catch_slam_buttons(catchable_list: Array, game_over: bool) -> void:
 	clear_children(_catch_overlay_box)
 	if game_over or catchable_list.is_empty():
@@ -2156,7 +2415,7 @@ func _render_catch_slam_buttons(catchable_list: Array, game_over: bool) -> void:
 			send_action({"type": "catch_uno", "target_pid": tpid})
 		)
 		_catch_overlay_box.add_child(slam_btn)
-		if is_inside_tree():
+		if is_inside_tree() and not _is_reduced_motion():
 			slam_btn.pivot_offset = Vector2(105, 25)
 			var tw := slam_btn.create_tween().set_loops()
 			tw.tween_property(slam_btn, "scale", Vector2(1.06, 1.06), 0.42).set_trans(Tween.TRANS_SINE)
@@ -2164,10 +2423,31 @@ func _render_catch_slam_buttons(catchable_list: Array, game_over: bool) -> void:
 
 
 func _render_opponent_seats(opponents: Array, catchable_map: Dictionary) -> void:
+	var incoming_pids: Array = []
+	for p in opponents:
+		incoming_pids.append(int(p.get("pid", 0)))
+
+	# Reuse existing opponent seat nodes in-place when seat membership/order has not changed!
+	if incoming_pids == _opponent_seat_order and not _opponent_seat_widgets.is_empty():
+		var all_valid := true
+		for pid in incoming_pids:
+			if not _opponent_seat_widgets.has(pid) or not is_instance_valid(_opponent_seat_widgets[pid]["root"]):
+				all_valid = false
+				break
+		if all_valid:
+			for p in opponents:
+				var pid := int(p.get("pid", 0))
+				_update_opponent_seat_widget(_opponent_seat_widgets[pid], p, catchable_map.has(pid))
+			return
+
 	clear_children(_seat_left_box)
 	clear_children(_seat_top_box)
 	clear_children(_seat_right_box)
 	_avatar_by_pid.clear()
+	_seat_side_by_pid.clear()
+	_seat_side_by_pid[local_peer_id] = "bottom"
+	_opponent_seat_widgets.clear()
+	_opponent_seat_order = incoming_pids.duplicate()
 
 	var left_list: Array = []
 	var top_list: Array = []
@@ -2201,17 +2481,82 @@ func _render_opponent_seats(opponents: Array, catchable_map: Dictionary) -> void
 			idx += 1
 
 	for p in left_list:
-		_seat_side_by_pid[int(p["pid"])] = "left"
-		_seat_left_box.add_child(_build_opponent_seat(p, "left", catchable_map.has(int(p["pid"]))))
+		var pid := int(p["pid"])
+		_seat_side_by_pid[pid] = "left"
+		var w := _build_opponent_seat_widget(p, "left", false, catchable_map.has(pid))
+		_opponent_seat_widgets[pid] = w
+		_seat_left_box.add_child(w["root"])
 	for p in top_list:
-		_seat_side_by_pid[int(p["pid"])] = "top"
-		_seat_top_box.add_child(_build_opponent_seat(p, "top", catchable_map.has(int(p["pid"]))))
+		var pid := int(p["pid"])
+		_seat_side_by_pid[pid] = "top"
+		var compact := _seat_top_box.get_child_count() >= 1
+		var w := _build_opponent_seat_widget(p, "top", compact, catchable_map.has(pid))
+		_opponent_seat_widgets[pid] = w
+		_seat_top_box.add_child(w["root"])
 	for p in right_list:
-		_seat_side_by_pid[int(p["pid"])] = "right"
-		_seat_right_box.add_child(_build_opponent_seat(p, "right", catchable_map.has(int(p["pid"]))))
+		var pid := int(p["pid"])
+		_seat_side_by_pid[pid] = "right"
+		var w := _build_opponent_seat_widget(p, "right", false, catchable_map.has(pid))
+		_opponent_seat_widgets[pid] = w
+		_seat_right_box.add_child(w["root"])
 
 
-func _build_opponent_seat(p: Dictionary, side: String, is_catchable: bool) -> Control:
+func _build_opponent_seat_widget(p: Dictionary, side: String, compact: bool, is_catchable: bool) -> Dictionary:
+	var pid := int(p.get("pid", 0))
+	var av := CartoonAvatar.new()
+
+	var avatar_col := VBoxContainer.new()
+	avatar_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	avatar_col.alignment = BoxContainer.ALIGNMENT_CENTER
+	avatar_col.add_theme_constant_override("separation", 2)
+
+	var status_badge := ThemeManager.make_badge("UNO!!", ThemeManager.BTN_RED, Color("#FFE066"))
+	status_badge.visible = false
+	var status_lbl := status_badge.get_child(0) as Label
+	avatar_col.add_child(status_badge)
+
+	var av_wrap := CenterContainer.new()
+	av_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	av_wrap.add_child(av)
+	avatar_col.add_child(av_wrap)
+
+	var nlbl := Label.new()
+	nlbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	avatar_col.add_child(nlbl)
+
+	var fan_data := _create_reusable_opponent_fan(side)
+	var fan: Control = fan_data["holder"]
+
+	var h := HBoxContainer.new()
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	h.alignment = BoxContainer.ALIGNMENT_CENTER
+	h.add_theme_constant_override("separation", 8)
+	if side == "right":
+		h.add_child(fan)
+		h.add_child(avatar_col)
+	else:
+		h.add_child(avatar_col)
+		h.add_child(fan)
+
+	var widget := {
+		"pid": pid,
+		"root": h,
+		"avatar": av,
+		"name_lbl": nlbl,
+		"status_badge": status_badge,
+		"status_lbl": status_lbl,
+		"fan_cards": fan_data["cards"],
+		"side": side,
+		"compact": compact,
+		"last_shown": -1,
+		"last_turn": false,
+		"last_key": "",
+	}
+	_update_opponent_seat_widget(widget, p, is_catchable)
+	return widget
+
+
+func _update_opponent_seat_widget(w: Dictionary, p: Dictionary, is_catchable: bool) -> void:
 	var pid := int(p.get("pid", 0))
 	var pname := str(p.get("name", "Player"))
 	var cnt := int(p.get("card_count", 0))
@@ -2219,10 +2564,16 @@ func _build_opponent_seat(p: Dictionary, side: String, is_catchable: bool) -> Co
 	var elim := bool(p.get("eliminated", false))
 	var uno_safe := bool(p.get("uno_safe", false))
 	var team_str := str(p.get("team", ""))
-	var compact := side == "top" and _seat_top_box.get_child_count() >= 1
 	var is_bot_p := bool(p.get("is_bot", false))
+	var av: CartoonAvatar = w["avatar"]
+	_avatar_by_pid[pid] = av
 
-	var av := CartoonAvatar.new()
+	var key := "%s|%d|%s|%s|%s|%s|%s" % [pname, cnt, is_turn, elim, uno_safe, team_str, is_catchable]
+	if key == str(w["last_key"]):
+		return
+	w["last_key"] = key
+
+	var compact := bool(w["compact"])
 	av.configure({
 		"name": pname,
 		"color": str(p.get("color", "#2398F2")),
@@ -2239,96 +2590,82 @@ func _build_opponent_seat(p: Dictionary, side: String, is_catchable: bool) -> Co
 	var rem_skip := int(_skip_flash_until_by_pid.get(pid, 0)) - Time.get_ticks_msec()
 	if rem_skip > 0:
 		av.skip_flash = float(rem_skip) / 1000.0
-	_avatar_by_pid[pid] = av
+
+	var status_badge: PanelContainer = w["status_badge"]
+	var status_lbl: Label = w["status_lbl"]
+	if is_catchable:
+		status_lbl.text = "FORGOT UNO!"
+		status_badge.visible = true
+	elif not elim and cnt == 1 and uno_safe:
+		status_lbl.text = "UNO!!"
+		status_badge.visible = true
+	else:
+		status_badge.visible = false
 
 	var team_tag := (" [%s]" % team_str) if not team_str.is_empty() else ""
-	var fan := _build_opponent_card_fan(0 if elim else cnt, side)
-
-	var avatar_col := VBoxContainer.new()
-	avatar_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	avatar_col.alignment = BoxContainer.ALIGNMENT_CENTER
-	avatar_col.add_theme_constant_override("separation", 2)
-
-	if is_catchable:
-		avatar_col.add_child(ThemeManager.make_badge("FORGOT UNO!", ThemeManager.BTN_RED, Color("#FFE066")))
-	elif not elim and cnt == 1 and uno_safe:
-		avatar_col.add_child(ThemeManager.make_badge("UNO!!", ThemeManager.BTN_RED, Color("#FFE066")))
-
-	var av_wrap := CenterContainer.new()
-	av_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	av_wrap.add_child(av)
-	avatar_col.add_child(av_wrap)
-
-	var nlbl := Label.new()
+	var nlbl: Label = w["name_lbl"]
 	nlbl.text = "%s%s%s" % [pname, team_tag, " (OUT)" if elim else ""]
-	nlbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	ThemeManager.style_comic_label(nlbl, 14, Color("#FFE066") if is_turn else Color.WHITE, 5)
-	avatar_col.add_child(nlbl)
 
-	# TOP SEAT: Square avatar + card fan directly beside it on the upper island rim (matching Ezra in reference!)
-	var h := HBoxContainer.new()
-	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	h.alignment = BoxContainer.ALIGNMENT_CENTER
-	h.add_theme_constant_override("separation", 8)
-	if side == "right":
-		h.add_child(fan)
-		h.add_child(avatar_col)
-	else:
-		h.add_child(avatar_col)
-		h.add_child(fan)
-	return h
+	var shown := mini(0 if elim else cnt, 7)
+	if shown != int(w["last_shown"]):
+		w["last_shown"] = shown
+		_layout_reusable_opponent_fan(w["fan_cards"], shown, str(w["side"]))
 
 
-func _build_opponent_card_fan(card_count: int, side: String) -> Control:
-	var shown := mini(card_count, 7)
+func _create_reusable_opponent_fan(side: String) -> Dictionary:
 	var holder := Control.new()
 	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	holder.custom_minimum_size = Vector2(150, 52) if side == "top" else Vector2(72, 134)
+	var cards: Array = []
+	for _i in range(7):
+		var c := UnoCardView.new()
+		c.visible = false
+		c.configure({"mini_back": true, "min_size": Vector2(36.0, 50.0)})
+		c.pivot_offset = Vector2(18.0, 25.0)
+		holder.add_child(c)
+		cards.append(c)
+	return {"holder": holder, "cards": cards}
 
+
+func _layout_reusable_opponent_fan(cards: Array, shown: int, side: String) -> void:
+	for i in range(cards.size()):
+		var c := cards[i] as UnoCardView
+		c.visible = i < shown
+	if shown <= 0:
+		return
+	var cw := 36.0
+	var ch := 50.0
+	var mid := float(shown - 1) * 0.5
 	if side == "top":
-		holder.custom_minimum_size = Vector2(150, 52)
-		if shown <= 0:
-			return holder
-		var cw := 36.0
-		var ch := 50.0
 		var step := minf(22.0, 108.0 / maxf(1.0, float(shown - 1))) if shown > 1 else 0.0
 		var total_w := cw + step * float(shown - 1)
 		var start_x := (150.0 - total_w) * 0.5
-		var mid := float(shown - 1) * 0.5
 		for i in range(shown):
-			var c := UnoCardView.new()
-			c.configure({"mini_back": true, "min_size": Vector2(cw, ch)})
+			var c := cards[i] as UnoCardView
 			var d := float(i) - mid
 			c.position = Vector2(start_x + float(i) * step, 1.0 + absf(d) * 2.0)
-			c.pivot_offset = Vector2(cw * 0.5, ch * 0.5)
 			c.rotation_degrees = d * 6.0
-			holder.add_child(c)
-		return holder
-
-	holder.custom_minimum_size = Vector2(72, 134)
-	if shown <= 0:
-		return holder
-	var cw_v := 36.0
-	var ch_v := 50.0
+		return
 	var step_y := minf(18.0, 84.0 / maxf(1.0, float(shown - 1))) if shown > 1 else 0.0
-	var total_h := ch_v + step_y * float(shown - 1)
+	var total_h := ch + step_y * float(shown - 1)
 	var start_y := (134.0 - total_h) * 0.5
-	var mid_v := float(shown - 1) * 0.5
+	var base_rot := 84.0 if side == "left" else -84.0
 	for i in range(shown):
-		var c := UnoCardView.new()
-		c.configure({"mini_back": true, "min_size": Vector2(cw_v, ch_v)})
-		var d := float(i) - mid_v
-		var base_rot := 84.0 if side == "left" else -84.0
+		var c := cards[i] as UnoCardView
+		var d := float(i) - mid
 		var arc_x := (16.0 - absf(d) * 2.5) if side == "left" else (16.0 + absf(d) * 2.5)
 		c.position = Vector2(arc_x, start_y + float(i) * step_y)
-		c.pivot_offset = Vector2(cw_v * 0.5, ch_v * 0.5)
 		c.rotation_degrees = base_rot + d * (6.5 if side == "left" else -6.5)
-		holder.add_child(c)
-	return holder
 
 
 func _sync_arrange_button_visual() -> void:
 	if _arrange_btn == null:
 		return
+	var state_code := 1 if _arrange_mode else 0
+	if state_code == _last_arrange_btn_state:
+		return
+	_last_arrange_btn_state = state_code
 	if _arrange_mode:
 		_arrange_btn.text = "✓ DONE"
 		ThemeManager.style_accent_button(_arrange_btn, ThemeManager.BTN_GREEN, Color.WHITE)
@@ -2860,9 +3197,11 @@ func _play_event_animation(ev: Dictionary) -> void:
 				PlayerSettings.vibrate(22)
 
 			if bool(ev.get("jump_in", false)):
+				if AudioManager != null:
+					AudioManager.play_voice_cue("jump_in")
 				_spawn_shockwave(center_pos, Color("#FFE066"), false)
 				_spawn_comic_burst("⚡ JUMP-IN!", Color("#FFE066"), center_pos)
-				_micro_shake()
+				_micro_shake(0.9)
 			elif val == "REVERSE":
 				if AudioManager != null:
 					AudioManager.play("reverse_spin")
@@ -2879,7 +3218,7 @@ func _play_event_animation(ev: Dictionary) -> void:
 				_spawn_shockwave(victim_pos, Color("#FF3B3B"), false)
 				var skip_txt := "🚫 %s SKIPPED!" % victim_name if not victim_name.is_empty() else "🚫 SKIPPED!"
 				_spawn_comic_burst(skip_txt, Color("#FF4D4F"), victim_pos.lerp(center_pos, 0.35))
-				_micro_shake()
+				_micro_shake(0.8)
 			elif val == "SKIP_ALL":
 				if AudioManager != null:
 					AudioManager.play("skip_slam")
@@ -2890,33 +3229,35 @@ func _play_event_animation(ev: Dictionary) -> void:
 						(_avatar_by_pid[pid_key] as CartoonAvatar).trigger_skip_flash()
 				_spawn_shockwave(center_pos, Color("#FFE066"), false)
 				_spawn_comic_burst("⚡ SKIP EVERYONE!", Color("#FFE066"), center_pos - Vector2(0, 44))
-				_micro_shake()
+				_micro_shake(1.0)
 			elif DRAW_VALUES.has(val):
 				var dv := int(DRAW_VALUES[val])
+				var is_massive := (dv >= 6)
 				var is_wild_blast := (dv >= 4)
 				if AudioManager != null:
 					AudioManager.play("blast" if is_wild_blast else "skip_slam")
-				_spawn_shockwave(center_pos, col, is_wild_blast)
-				var burst_txt := ("🌈 WILD +%d!!" % dv) if is_wild_blast else ("💥 +%d HIT!" % dv)
-				_spawn_comic_burst(burst_txt, Color("#FFE066"), victim_pos.lerp(center_pos, 0.45))
+				_spawn_shockwave(center_pos, Color("#9C27B0") if is_massive else col, is_wild_blast)
+				var burst_txt := ("☠ MASSIVE +%d!!" % dv) if is_massive else (("🌈 WILD +%d!!" % dv) if is_wild_blast else ("💥 +%d HIT!" % dv))
+				var burst_col := Color("#E040FB") if is_massive else (Color("#FFE066") if is_wild_blast else Color("#FF941A"))
+				_spawn_comic_burst(burst_txt, burst_col, victim_pos.lerp(center_pos, 0.45))
 				if victim_pid != 0:
 					var volley := mini(dv, 4)
 					for vi in range(volley):
 						_animate_flying_card(deck_pos, victim_pos, {}, true, 0.24 + 0.18 * float(vi))
-				_micro_shake()
+				_micro_shake(1.4 if is_massive else (1.0 if is_wild_blast else 0.7))
 			elif val == "WILD":
 				_spawn_shockwave(center_pos, col, true)
 				_spawn_comic_burst("🌈 %s!" % col_name.to_upper(), col, center_pos - Vector2(0, 48))
 			elif val == "DISCARD_ALL":
 				_spawn_shockwave(center_pos, col, false)
 				_spawn_comic_burst("✦ DUMP ALL!", col, center_pos)
-				_micro_shake()
+				_micro_shake(0.85)
 			elif bool(ev.get("seven_zero", false)):
 				if AudioManager != null:
 					AudioManager.play("reverse_spin")
 				_spawn_shockwave(center_pos, Color("#51CF66"), false)
 				_spawn_comic_burst("🌀 HAND ROTATE!" if val == "0" else "🔀 7-SWAP!", Color("#51CF66"), center_pos)
-				_micro_shake()
+				_micro_shake(0.85)
 
 		"draw_card":
 			var cnt := int(ev.get("count", 1))
@@ -2929,12 +3270,16 @@ func _play_event_animation(ev: Dictionary) -> void:
 			if AudioManager != null:
 				AudioManager.play("whoosh")
 			if bool(ev.get("penalty", false)):
-				_spawn_shockwave(actor_pos, Color("#FF6B6B"), false)
-				_spawn_comic_burst("💥 +%d CARDS!" % cnt, Color("#FF6B6B"), actor_pos.lerp(center_pos, 0.35))
-				_micro_shake()
+				var p_col := Color("#9C27B0") if cnt >= 6 else (Color("#FF3B3B") if cnt >= 4 else Color("#FF941A"))
+				var p_txt := ("☠ +%d PENALTY!!" % cnt) if cnt >= 6 else (("🔥 +%d PENALTY!" % cnt) if cnt >= 4 else ("💥 +%d CARDS!" % cnt))
+				_spawn_shockwave(actor_pos, p_col, cnt >= 6)
+				_spawn_comic_burst(p_txt, p_col, actor_pos.lerp(center_pos, 0.35))
+				_micro_shake(1.35 if cnt >= 6 else (1.0 if cnt >= 4 else 0.65))
 
 		"call_uno":
 			var aname := str(ev.get("actor_name", "PLAYER")).to_upper()
+			if AudioManager != null:
+				AudioManager.play_voice_cue("uno_call")
 			_spawn_shockwave(actor_pos, Color("#FFD43B"), false)
 			_spawn_comic_burst("🔥 %s: UNO!!" % aname, Color("#FFE066"), center_pos - Vector2(0, 40))
 			if PlayerSettings != null:
@@ -2946,16 +3291,19 @@ func _play_event_animation(ev: Dictionary) -> void:
 			var tpos := _get_seat_anchor_pos(tpid)
 			if AudioManager != null:
 				AudioManager.play("catch_alarm")
+				AudioManager.play_voice_cue("catch")
 			_spawn_shockwave(tpos, Color("#FF2A4B"), false)
 			_animate_flying_card(deck_pos, tpos, {}, true, 0.12)
 			_animate_flying_card(deck_pos, tpos, {}, true, 0.32)
 			_spawn_comic_burst("🚨 CAUGHT %s! +2!" % tname, Color("#FF4D4F"), tpos.lerp(center_pos, 0.4))
-			_micro_shake()
+			_micro_shake(0.95)
 			if PlayerSettings != null:
 				PlayerSettings.vibrate(45)
 
 
 func _animate_flying_card(from_pos: Vector2, to_pos: Vector2, card: Dictionary, face_down: bool, delay: float = 0.0) -> void:
+	if _is_reduced_motion():
+		return
 	var fly := UnoCardView.new()
 	fly.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if face_down:
@@ -2996,6 +3344,8 @@ func _animate_flying_card(from_pos: Vector2, to_pos: Vector2, card: Dictionary, 
 
 
 func _spawn_shockwave(pos: Vector2, col: Color, rainbow: bool) -> void:
+	if _is_reduced_motion():
+		return
 	var colors := [Color("#FF4B4B"), Color("#FFD43B"), Color("#43C84B"), Color("#2BA4F8")] if rainbow else [col]
 	for idx in range(colors.size()):
 		var ring := Panel.new()
@@ -3023,7 +3373,7 @@ func _spawn_shockwave(pos: Vector2, col: Color, rainbow: bool) -> void:
 
 
 func _animate_center_pop() -> void:
-	if _discard_stage == null:
+	if _discard_stage == null or _is_reduced_motion():
 		return
 	_discard_stage.pivot_offset = _discard_stage.size * 0.5
 	var tw := _discard_stage.create_tween()
@@ -3041,11 +3391,18 @@ func _spawn_comic_burst(text: String, color: Color, pos: Vector2) -> void:
 	lbl.position = pos - Vector2(190, 28)
 	lbl.size = Vector2(380, 56)
 	lbl.pivot_offset = Vector2(190, 28)
-	lbl.rotation_degrees = -5.0
-	lbl.scale = Vector2(0.22, 0.22)
 	_fx_layer.add_child(lbl)
 
 	var tw := lbl.create_tween()
+	if _is_reduced_motion():
+		lbl.rotation_degrees = 0.0
+		lbl.scale = Vector2.ONE
+		tw.tween_interval(0.85)
+		tw.tween_property(lbl, "modulate:a", 0.0, 0.30)
+		tw.tween_callback(lbl.queue_free)
+		return
+	lbl.rotation_degrees = -5.0
+	lbl.scale = Vector2(0.22, 0.22)
 	tw.tween_property(lbl, "scale", Vector2(1.20, 1.20), 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	tw.tween_property(lbl, "scale", Vector2.ONE, 0.14)
 	tw.tween_interval(0.95)
@@ -3054,13 +3411,16 @@ func _spawn_comic_burst(text: String, color: Color, pos: Vector2) -> void:
 	tw.tween_callback(lbl.queue_free)
 
 
-func _micro_shake() -> void:
+func _micro_shake(intensity: float = 1.0) -> void:
 	if _table_bg == null:
 		return
+	var scale := PlayerSettings.get_shake_scale() * intensity if PlayerSettings != null else intensity
+	if scale <= 0.01:
+		return
 	var tw := _table_bg.create_tween()
-	tw.tween_property(_table_bg, "position", Vector2(-6, 4), 0.06)
-	tw.tween_property(_table_bg, "position", Vector2(6, -4), 0.06)
-	tw.tween_property(_table_bg, "position", Vector2(-4, -2), 0.06)
+	tw.tween_property(_table_bg, "position", Vector2(-6.0, 4.0) * scale, 0.06)
+	tw.tween_property(_table_bg, "position", Vector2(6.0, -4.0) * scale, 0.06)
+	tw.tween_property(_table_bg, "position", Vector2(-4.0, -2.0) * scale, 0.06)
 	tw.tween_property(_table_bg, "position", Vector2.ZERO, 0.06)
 
 

@@ -6,6 +6,8 @@ signal settings_changed()
 
 const SAVE_PATH := "user://player_settings.cfg"
 const HAND_SORT_MODES := ["color", "value", "manual"]
+const SCREEN_SHAKE_LEVELS := ["off", "low", "normal"]
+const FPS_LIMIT_OPTIONS := [30, 60]
 
 var menu_theme: String = "cartoon" # "cartoon" | "sunset" | "night"
 var table_felt: String = "emerald" # "emerald" | "royal" | "arcade"
@@ -23,6 +25,10 @@ var sfx_enabled: bool:
 var haptics_enabled: bool = true
 var draw_hint_arrow: bool = true
 var emotes_enabled: bool = true
+var reduced_motion: bool = false
+var screen_shake: String = "normal" # "off" | "low" | "normal"
+var fps_limit: int = 60 # 30 | 60
+var voice_cues_enabled: bool = false # Opt-in cleared original vocal cues
 
 
 func _ready() -> void:
@@ -45,6 +51,12 @@ func load_settings(path: String = SAVE_PATH) -> void:
 	haptics_enabled = bool(cfg.get_value("gameplay", "haptics_enabled", haptics_enabled))
 	draw_hint_arrow = bool(cfg.get_value("gameplay", "draw_hint_arrow", draw_hint_arrow))
 	emotes_enabled = bool(cfg.get_value("gameplay", "emotes_enabled", emotes_enabled))
+	reduced_motion = bool(cfg.get_value("gameplay", "reduced_motion", reduced_motion))
+	var raw_shake := str(cfg.get_value("gameplay", "screen_shake", screen_shake)).to_lower()
+	screen_shake = raw_shake if SCREEN_SHAKE_LEVELS.has(raw_shake) else "normal"
+	var raw_fps := int(cfg.get_value("performance", "fps_limit", fps_limit))
+	fps_limit = 30 if raw_fps <= 30 else 60
+	voice_cues_enabled = bool(cfg.get_value("gameplay", "voice_cues_enabled", voice_cues_enabled))
 	if NetworkManager != null:
 		NetworkManager.menu_style_id = menu_theme
 
@@ -59,6 +71,10 @@ func save_settings(path: String = SAVE_PATH) -> void:
 	cfg.set_value("gameplay", "haptics_enabled", haptics_enabled)
 	cfg.set_value("gameplay", "draw_hint_arrow", draw_hint_arrow)
 	cfg.set_value("gameplay", "emotes_enabled", emotes_enabled)
+	cfg.set_value("gameplay", "reduced_motion", reduced_motion)
+	cfg.set_value("gameplay", "screen_shake", screen_shake)
+	cfg.set_value("gameplay", "voice_cues_enabled", voice_cues_enabled)
+	cfg.set_value("performance", "fps_limit", fps_limit)
 	cfg.save(path)
 	if path == SAVE_PATH:
 		_apply_runtime_settings()
@@ -75,6 +91,10 @@ func reset_defaults() -> void:
 	haptics_enabled = true
 	draw_hint_arrow = true
 	emotes_enabled = true
+	reduced_motion = false
+	screen_shake = "normal"
+	fps_limit = 60
+	voice_cues_enabled = false
 	save_settings()
 
 
@@ -100,7 +120,24 @@ func set_pref(key: String, value: Variant) -> void:
 			draw_hint_arrow = bool(value)
 		"emotes_enabled":
 			emotes_enabled = bool(value)
+		"reduced_motion":
+			reduced_motion = bool(value)
+		"screen_shake":
+			var norm_s := str(value).to_lower()
+			screen_shake = norm_s if SCREEN_SHAKE_LEVELS.has(norm_s) else "normal"
+		"fps_limit":
+			fps_limit = 30 if int(value) <= 30 else 60
+		"voice_cues_enabled":
+			voice_cues_enabled = bool(value)
 	save_settings()
+
+
+func get_shake_scale() -> float:
+	if reduced_motion or screen_shake == "off":
+		return 0.0
+	if screen_shake == "low":
+		return 0.45
+	return 1.0
 
 
 func _save_audio() -> void:
@@ -116,6 +153,7 @@ func vibrate(duration_ms: int = 28) -> void:
 func _apply_runtime_settings() -> void:
 	if NetworkManager != null:
 		NetworkManager.menu_style_id = menu_theme
+	Engine.max_fps = 30 if fps_limit <= 30 else 60
 	var win := get_window()
 	if win == null:
 		return
