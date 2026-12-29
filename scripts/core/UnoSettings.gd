@@ -132,6 +132,10 @@ const PRESETS := [
 ]
 
 
+const MATCH_TIMER_OPTIONS := [0, 180, 300, 600]
+const TURN_TIMER_OPTIONS := [0, 5, 10, 15, 20, 30]
+
+
 static func get_default() -> Dictionary:
 	return PRESETS[0]["rules"].duplicate(true)
 
@@ -153,9 +157,16 @@ static func format_summary_chips(rules: Dictionary) -> Array:
 	var mt := int(rules.get("match_timer", 180))
 	if mt > 0:
 		chips.append("%dm Match" % maxi(1, mt / 60))
+	else:
+		chips.append("Untimed Match")
 	var timer := int(rules.get("turn_timer", 10))
 	if timer > 0:
-		chips.append("%ds→5s Turn" % timer)
+		if mt > 0 and timer > 5:
+			chips.append("%ds→5s Turn" % timer)
+		else:
+			chips.append("%ds Turn" % timer)
+	else:
+		chips.append("No Turn Clock")
 	var stk := str(rules.get("stacking", "off"))
 	if stk == "same":
 		chips.append("Stack Same")

@@ -127,7 +127,7 @@ var _cached_hand_cards: Array = []
 
 func _process(delta: float) -> void:
 	super._process(delta)
-	if _match_clock_lbl != null and not bool(latest_state.get("game_over", false)):
+	if _match_clock_panel != null and _match_clock_panel.visible and _match_clock_lbl != null and not bool(latest_state.get("game_over", false)):
 		if _client_match_time_left > 0.0:
 			_client_match_time_left = maxf(0.0, _client_match_time_left - delta)
 			_update_match_clock_label(_client_match_time_left, _client_match_time_left <= 60.0)
@@ -675,7 +675,7 @@ func host_start_game() -> void:
 	var starter := _pop_starter_card()
 	_discard.append(starter)
 	_active_color = str(starter["color"])
-	_match_time_left = float(int(_rules.get("match_timer", 180)))
+	_match_time_left = float(maxi(0, int(_rules.get("match_timer", 180))))
 	_final_minute_announced = (_match_time_left > 0.0 and _match_time_left <= 60.0)
 	_reset_turn_timer()
 	_log_line = "UNO! Dealt %d cards each. %s goes first!" % [hand_size, get_player_name(_current_pid())]
@@ -1454,7 +1454,10 @@ func get_state_for_peer(peer_id: int) -> Dictionary:
 		"pending_draw": _pending_draw,
 		"drew_this_turn": _drew_this_turn,
 		"turn_time_left": _turn_time_left,
+		"turn_time_limit": _effective_turn_limit(),
+		"turn_timer_enabled": int(_rules.get("turn_timer", 10)) > 0,
 		"match_time_left": _match_time_left,
+		"match_timer_enabled": int(_rules.get("match_timer", 180)) > 0,
 		"final_minute": int(_rules.get("match_timer", 180)) > 0 and _match_time_left <= 60.0,
 		"players": players_view,
 		"my_hand": my_hand_view,
@@ -1501,9 +1504,11 @@ static func sound_changes(previous: Dictionary, state: Dictionary, hints_enabled
 			cues.append("hint")
 		elif not previous.get("is_my_turn", false):
 			cues.append("turn")
-		var seconds := ceili(float(state.get("turn_time_left", 0)))
-		if seconds in [1, 2, 3] and seconds != ceili(float(previous.get("turn_time_left", 0))):
-			cues.append("tick")
+		var turn_enabled := int(state.get("rules", {}).get("turn_timer", 10)) > 0
+		if turn_enabled:
+			var seconds := ceili(float(state.get("turn_time_left", 0)))
+			if seconds in [1, 2, 3] and seconds != ceili(float(previous.get("turn_time_left", 0))):
+				cues.append("tick")
 	return cues
 
 
@@ -1545,9 +1550,14 @@ func apply_state(state: Dictionary) -> void:
 	if not emotes_on:
 		_emote_tray.visible = false
 
-	# Top-Left HUD: Dying Match Clock + Direction + 10s (or 5s Final-Minute) Turn Clock
-	_client_match_time_left = float(state.get("match_time_left", 0.0))
-	_update_match_clock_label(_client_match_time_left, final_minute)
+	# Top-Left HUD: Match Clock (hidden when Off) + Direction + Turn Shot Clock (hidden when Off)
+	var match_cfg := int(rules.get("match_timer", 180))
+	_match_clock_panel.visible = match_cfg > 0
+	if match_cfg > 0:
+		_client_match_time_left = float(state.get("match_time_left", 0.0))
+		_update_match_clock_label(_client_match_time_left, final_minute)
+	else:
+		_client_match_time_left = 0.0
 
 	_dir_lbl.text = "↻ CW" if dir == 1 else "↺ CCW"
 	_dir_badge.add_theme_stylebox_override("panel", ThemeManager.make_button_box(
@@ -1555,13 +1565,19 @@ func apply_state(state: Dictionary) -> void:
 		ThemeManager.INK_DARK, 14, 3, 4
 	))
 
-	var t_limit := int(rules.get("turn_timer", 10))
-	if t_limit > 0 and not game_over:
+	var turn_cfg := int(rules.get("turn_timer", 10))
+	var turn_limit := int(state.get("turn_time_limit", turn_cfg))
+	var turn_left := float(state.get("turn_time_left", 0.0))
+	var turn_ratio := -1.0
+	var turn_urgent := false
+	if turn_cfg > 0 and turn_limit > 0 and not game_over:
 		_timer_badge.visible = true
-		var secs := int(ceil(float(state.get("turn_time_left", 0.0))))
+		var secs := maxi(0, int(ceil(turn_left)))
 		_timer_lbl.text = ("⚡ %ds" % secs) if final_minute else ("⏱ %ds" % secs)
-		var t_bg := ThemeManager.BTN_RED if (secs <= 3 or final_minute) else ThemeManager.BTN_YELLOW
+		turn_urgent = (secs <= 3 or final_minute)
+		var t_bg := ThemeManager.BTN_RED if turn_urgent else ThemeManager.BTN_YELLOW
 		_timer_badge.add_theme_stylebox_override("panel", ThemeManager.make_button_box(t_bg, ThemeManager.INK_DARK, 16, 3, 4))
+		turn_ratio = clampf(turn_left / float(turn_limit), 0.0, 1.0)
 	else:
 		_timer_badge.visible = false
 
@@ -1693,8 +1709,18 @@ func apply_state(state: Dictionary) -> void:
 		"eliminated": bool(local_player.get("eliminated", false)),
 		"square_tile": true,
 		"diameter": 78.0,
+		"turn_time_ratio": turn_ratio if is_my_turn else -1.0,
+		"turn_urgent": turn_urgent if is_my_turn else false,
 	})
 	_avatar_by_pid[local_peer_id] = _local_avatar
+	var cur_turn_pid := int(state.get("current_pid", 0))
+	for av_pid in _avatar_by_pid:
+		var av_node := _avatar_by_pid[av_pid] as CartoonAvatar
+		if av_node != null and is_instance_valid(av_node):
+			if int(av_pid) == cur_turn_pid and not game_over:
+				av_node.set_turn_countdown(turn_ratio, turn_urgent)
+			else:
+				av_node.set_turn_countdown(-1.0, false)
 	_local_banner.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 	if is_my_turn:
 		_local_name_lbl.text = "%s%s" % [my_name, team_suffix]

@@ -25,6 +25,7 @@ func _run_all() -> void:
 	_test_draw_edges()
 	_test_knockouts()
 	_test_profile_round_trip()
+	_test_separate_clocks()
 	await get_tree().create_timer(0.15).timeout
 	# Let the audio thread release active streams before headless shutdown.
 	AudioManager.set_levels(0, 0)
@@ -684,3 +685,88 @@ func _test_audio() -> void:
 	# Geometry sanity: upper-left Draw Deck bottom (y=166) stays cleanly above left opponent seat top (anchor 0.34 * 576 = 195.8)
 	_assert(bot_mode._draw_deck_corner.offset_bottom < 576.0 * bot_mode._seat_left_box.anchor_top, "Upper-left Draw Deck stays cleanly above left opponent avatar with no overlap")
 	bot_mode.free()
+
+
+func _test_separate_clocks() -> void:
+	print("-- Testing Separate Match & Turn Clocks --")
+	# Preserve preset defaults
+	_assert(int(UnoSettings.get_preset_rules("classic")["match_timer"]) == 180
+		and int(UnoSettings.get_preset_rules("classic")["turn_timer"]) == 10,
+		"Classic preset preserves 3m match / 10s turn defaults")
+	_assert(int(UnoSettings.get_preset_rules("speed_blitz")["match_timer"]) == 180
+		and int(UnoSettings.get_preset_rules("chaos_stack")["match_timer"]) == 300,
+		"Speed Blitz and Chaos Stack preserve preset clock defaults")
+
+	# Exercise every match_timer x turn_timer combination (4 x 6 = 24 combos)
+	var all_combos_ok := true
+	for mt in UnoSettings.MATCH_TIMER_OPTIONS:
+		for tt in UnoSettings.TURN_TIMER_OPTIONS:
+			var mode := _spawn_uno("classic")
+			mode._rules["match_timer"] = mt
+			mode._rules["turn_timer"] = tt
+			mode._match_time_left = float(mt)
+			mode._final_minute_announced = (mt > 0 and mt <= 60)
+			mode._reset_turn_timer()
+			var st := mode.get_state_for_peer(1)
+			mode.apply_state(st)
+			if mode._match_clock_panel.visible != (mt > 0):
+				all_combos_ok = false
+			if mode._timer_badge.visible != (tt > 0):
+				all_combos_ok = false
+			if tt > 0:
+				if not is_equal_approx(mode._turn_time_left, float(tt)):
+					all_combos_ok = false
+				if mode._local_avatar.turn_time_ratio < 0.9:
+					all_combos_ok = false
+			else:
+				if mode._turn_time_left != 0.0 or mode._local_avatar.turn_time_ratio >= 0.0:
+					all_combos_ok = false
+			mode.free()
+	_assert(all_combos_ok, "All 24 match/turn clock combinations configure HUD visibility, limits and avatar ring cleanly")
+
+	# Both clocks Off: no timeout, no final-minute announcement, no match end after 600s
+	var untimed := _spawn_uno("classic")
+	untimed._rules["match_timer"] = 0
+	untimed._rules["turn_timer"] = 0
+	untimed._match_time_left = 0.0
+	untimed._final_minute_announced = false
+	untimed._reset_turn_timer()
+	var before_pid := untimed._current_pid()
+	for _k in range(10):
+		untimed.host_tick(60.0)
+	_assert(not untimed._game_over and not untimed._final_minute_announced and untimed._current_pid() == before_pid,
+		"Both clocks Off never announces final minute, times out a turn, or ends match")
+	untimed.free()
+
+	# Untimed match + 20s turn clock: never shortens to 5s, drives avatar ring from host time, times out at 20s
+	var timed_turn_only := _spawn_uno("classic")
+	timed_turn_only._rules["match_timer"] = 0
+	timed_turn_only._rules["turn_timer"] = 20
+	timed_turn_only._match_time_left = 0.0
+	timed_turn_only._final_minute_announced = false
+	timed_turn_only._reset_turn_timer()
+	timed_turn_only.host_tick(10.0)
+	var half_st := timed_turn_only.get_state_for_peer(1)
+	timed_turn_only.apply_state(half_st)
+	_assert(not timed_turn_only._final_minute_announced and timed_turn_only._effective_turn_limit() == 20,
+		"Untimed match with 20s turn never shortens turns or fires final-minute announcement")
+	_assert(is_equal_approx(timed_turn_only._local_avatar.turn_time_ratio, 0.5)
+		and (timed_turn_only._avatar_by_pid[2] as CartoonAvatar).turn_time_ratio < 0.0,
+		"Active avatar countdown ring reflects host turn progress while inactive avatars stay hidden")
+	timed_turn_only.free()
+
+	# Timed match + Turn clock Off: final minute triggers without shortening turn clock or timing out
+	var timed_match_only := _spawn_uno("classic")
+	timed_match_only._rules["match_timer"] = 180
+	timed_match_only._rules["turn_timer"] = 0
+	timed_match_only._match_time_left = 60.5
+	timed_match_only._final_minute_announced = false
+	timed_match_only._reset_turn_timer()
+	timed_match_only.host_tick(1.0)
+	_assert(timed_match_only._final_minute_announced and timed_match_only._effective_turn_limit() == 0
+		and timed_match_only._turn_time_left == 0.0 and timed_match_only._current_pid() == 1,
+		"Timed match with Off turn clock announces final minute without enabling turn timeout")
+	_assert(UnoMode.sound_changes({}, timed_match_only.get_state_for_peer(1)).find("tick") == -1,
+		"Disabled turn clock never emits countdown tick audio")
+	timed_match_only.free()
+

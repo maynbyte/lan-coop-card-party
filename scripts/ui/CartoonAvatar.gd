@@ -26,6 +26,8 @@ var is_selected: bool = false
 var square_tile: bool = false # Glossy rounded-square portrait tile (Island Arena seats!)
 var skip_flash: float = 0.0 # > 0 draws red prohibition 🚫 overlay over skipped player
 var card_count_badge: int = -1 # >= 0 displays top-right circular count pill
+var turn_time_ratio: float = -1.0 # 0.0..1.0 active turn ring driven by host time; < 0 hidden
+var turn_urgent: bool = false
 
 var _pulse: float = 0.0
 
@@ -50,9 +52,22 @@ func configure(opts: Dictionary) -> void:
 	is_selected = bool(opts.get("selected", false))
 	square_tile = bool(opts.get("square_tile", square_tile))
 	card_count_badge = int(opts.get("card_count", -1))
+	if opts.has("turn_time_ratio"):
+		turn_time_ratio = float(opts["turn_time_ratio"])
+	if opts.has("turn_urgent"):
+		turn_urgent = bool(opts["turn_urgent"])
 	if opts.has("diameter"):
 		var d := float(opts["diameter"])
 		custom_minimum_size = Vector2(d, d)
+	queue_redraw()
+
+
+func set_turn_countdown(ratio: float, urgent: bool = false) -> void:
+	var clamped := clampf(ratio, 0.0, 1.0) if ratio >= 0.0 else -1.0
+	if is_equal_approx(turn_time_ratio, clamped) and turn_urgent == urgent:
+		return
+	turn_time_ratio = clamped
+	turn_urgent = urgent
 	queue_redraw()
 
 
@@ -152,6 +167,25 @@ func _draw() -> void:
 			_draw_star_glasses_kid(c, r * 0.88)
 		_:
 			_draw_bot_face(c, r * 0.88)
+
+	# Active-turn countdown ring driven by host time
+	if is_active_turn and not is_eliminated and turn_time_ratio >= 0.0:
+		var ring_r := (d * 0.49) if square_tile else (r + 5.0)
+		var ring_w := maxf(3.5, d * 0.068)
+		var track_col := Color(0.08, 0.13, 0.25, 0.58)
+		draw_arc(c, ring_r, 0.0, TAU, 36, track_col, ring_w + 1.5, true)
+		var ratio := clampf(turn_time_ratio, 0.0, 1.0)
+		if ratio > 0.005:
+			var ring_col := Color("#36C94E")
+			if turn_urgent or ratio <= 0.25:
+				ring_col = Color("#FF3B3B")
+			elif ratio <= 0.50:
+				ring_col = Color("#FF941A")
+			else:
+				ring_col = Color("#FFD43B")
+			var start_a := -PI * 0.5
+			var end_a := start_a + TAU * ratio
+			draw_arc(c, ring_r, start_a, end_a, maxi(8, int(ceil(36.0 * ratio))), ring_col, ring_w, true)
 
 	# Host golden crown on top-left
 	if is_host_player:
